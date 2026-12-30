@@ -4,8 +4,8 @@ import {
   revokeKey,
   deleteKey,
   rotateKey,
-  type Scope,
 } from "./key-store.js";
+import { SCOPES, isScopeList, type Scope } from "./scopes.js";
 
 function printHelp(): void {
   console.log(`
@@ -63,11 +63,23 @@ export function runCli(args: string[]): void {
     for (let i = 2; i < args.length; i++) {
       const scopeVal = args[i + 1];
       if (args[i] === "--scopes" && scopeVal) {
-        scopes = scopeVal.split(",") as Scope[];
+        const requested = scopeVal.split(",").map((s) => s.trim());
+        if (!isScopeList(requested)) {
+          console.error(`Error: --scopes must be a comma-separated list of: ${SCOPES.join(", ")}`);
+          process.exit(1);
+        }
+        scopes = requested;
         i++;
       } else if (args[i] === "--rate-limit" && scopeVal) {
-        rateLimit = Number(scopeVal) || 0;
+        rateLimit = Number(scopeVal);
+        if (!Number.isInteger(rateLimit) || rateLimit < 0) {
+          console.error("Error: --rate-limit must be a non-negative integer (0 = unlimited)");
+          process.exit(1);
+        }
         i++;
+      } else {
+        console.error(`Error: unknown or incomplete option '${args[i]}'.`);
+        process.exit(1);
       }
     }
 
@@ -137,5 +149,10 @@ export function runCli(args: string[]): void {
 }
 
 if (process.argv[1]?.endsWith("cli.js")) {
-  runCli(process.argv.slice(2));
+  try {
+    runCli(process.argv.slice(2));
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
 }

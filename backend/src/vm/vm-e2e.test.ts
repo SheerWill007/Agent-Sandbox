@@ -4,7 +4,6 @@ import {
   FIRECRACKER_BIN,
   JAILER_BIN,
   ARTIFACTS_DIR,
-  loadResourceConfig,
 } from "./jailer.js";
 import { createVm } from "./vm-manager.js";
 import { cleanupVm } from "./cleanup.js";

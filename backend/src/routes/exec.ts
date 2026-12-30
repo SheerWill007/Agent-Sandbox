@@ -1,13 +1,12 @@
 import { Router } from "express";
-import { sendSessionMessage, ensureSession } from "../session/gateway.js";
-import { destroySession, getSession, getAllSessions } from "../session/session.js";
+import { sendSessionMessage } from "../session/gateway.js";
+import { destroySession, getAllSessions } from "../session/session.js";
+import { SESSION_ID_REGEX } from "../session/session-id.js";
 import { listTemplates } from "../vm/templates.js";
 
-const SAFE_SESSION_ID_REGEX = /^[A-Za-z0-9_-]+$/;
-
 function validateSessionId(sessionId: string, res: any): boolean {
-  if (!sessionId || !SAFE_SESSION_ID_REGEX.test(sessionId)) {
-    res.status(400).json({ error: "Invalid sessionId: must contain only alphanumeric characters, dashes, or underscores" });
+  if (!sessionId || !SESSION_ID_REGEX.test(sessionId)) {
+    res.status(400).json({ error: "Invalid sessionId: must be 1-128 alphanumeric characters, dashes, or underscores" });
     return false;
   }
   return true;
@@ -19,8 +18,21 @@ function mapErrorToStatus(err: any): number {
   if (msg.includes("belongs to another") || msg.includes("Forbidden")) return 403;
   if (msg.includes("Path traversal") || msg.includes("Invalid")) return 400;
   if (msg.includes("not found") || msg.includes("Unknown template")) return 404;
+  // The guest reports filesystem and spawn failures as Node.js error messages.
+  if (msg.startsWith("spawn ")) return 400;
+  if (msg.startsWith("ENOENT")) return 404;
+  if (/^(EISDIR|ENOTDIR|EACCES|EROFS|EPERM)/.test(msg)) return 400;
+  if (msg.includes("No available network slots")) return 503;
   if (msg.includes("timeout") || msg.includes("Timeout")) return 504;
   return 500;
+}
+
+function validateTemplate(template: unknown, res: any): template is string | undefined {
+  if (template !== undefined && (typeof template !== "string" || template.length > 64)) {
+    res.status(400).json({ error: "template must be a string up to 64 characters" });
+    return false;
+  }
+  return true;
 }
 
 export const execRouter = Router();
@@ -33,7 +45,7 @@ execRouter.post("/:sessionId/execute", async (req, res) => {
   const { sessionId } = req.params;
   if (!validateSessionId(sessionId, res)) return;
 
-  const { command, args, cwd, env, timeout, template } = req.body;
+  const { command, args, cwd, env, timeout, template } = req.body ?? {};
 
   if (!command || typeof command !== "string" || !command.trim()) {
     return res.status(400).json({ error: "command is required and must be a non-empty string" });
@@ -83,9 +95,7 @@ execRouter.post("/:sessionId/execute", async (req, res) => {
   if (typeof timeout === "number" && timeout > 300000) {
     return res.status(400).json({ error: "timeout cannot exceed 300000ms" });
   }
-  if (template !== undefined && (typeof template !== "string" || template.length > 64)) {
-    return res.status(400).json({ error: "template must be a string up to 64 characters" });
-  }
+  if (!validateTemplate(template, res)) return;
 
   const execTimeout = typeof timeout === "number" && timeout > 0 ? timeout : 60000;
 
@@ -145,12 +155,11 @@ execRouter.post("/:sessionId/execute", async (req, res) => {
   }
 });
 
-
 execRouter.post("/:sessionId/write", async (req, res) => {
   const { sessionId } = req.params;
   if (!validateSessionId(sessionId, res)) return;
 
-  const { path: filePath, content, mode } = req.body;
+  const { path: filePath, content, mode, template } = req.body ?? {};
 
   if (!filePath || typeof filePath !== "string" || content === undefined || typeof content !== "string") {
     return res.status(400).json({ error: "path and content must be strings" });
@@ -161,6 +170,10 @@ execRouter.post("/:sessionId/write", async (req, res) => {
   if (content.length > 10 * 1024 * 1024) {
     return res.status(400).json({ error: "content exceeds maximum allowed size of 10MB" });
   }
+  if (mode !== undefined && (!Number.isInteger(mode) || mode < 0 || mode > 0o777)) {
+    return res.status(400).json({ error: "mode must be an integer between 0 and 511 (0o777)" });
+  }
+  if (!validateTemplate(template, res)) return;
 
   try {
     const contentBase64 = Buffer.from(content, "utf8").toString("base64");
@@ -169,7 +182,7 @@ execRouter.post("/:sessionId/write", async (req, res) => {
       { type: "write_file", path: filePath, content: contentBase64, mode },
       undefined,
       60000,
-      undefined,
+      template,
       req.apiKey?.id,
     );
     res.json(result.data);
@@ -252,5 +265,14 @@ execRouter.get("/", (req, res) => {
   if (req.apiKey && !req.apiKey.scopes.includes("admin")) {
     sessions = sessions.filter((s) => !s.ownerId || s.ownerId === req.apiKey?.id);
   }
-  res.json({ sessions });
+  // Session objects hold process handles and sockets; expose only plain fields.
+  res.json({
+    sessions: sessions.map((s) => ({
+      sessionId: s.sessionId,
+      state: s.state,
+      template: s.template ?? "node",
+      createdAt: s.createdAt,
+      lastActivityAt: s.lastActivityAt,
+    })),
+  });
 });

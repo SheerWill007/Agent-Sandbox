@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import net from "net";
-import { getVmSocket, acquireVmLock } from "./transport.js";
+import { EventEmitter } from "events";
+import { connectVsock, getVmSocket, acquireVmLock } from "./transport.js";
 import type { Vm } from "./vm-manager.js";
 
 vi.mock("net");
@@ -36,6 +37,7 @@ describe("transport", () => {
           connectCallback = cb;
         }
       }),
+      on: vi.fn(),
       destroy: vi.fn(),
     };
 
@@ -63,6 +65,30 @@ describe("transport", () => {
     expect(sock2).toBe(mockSocket);
     expect(mockSocket.write).toHaveBeenCalledWith("CONNECT 5000\n");
     expect(vm.socket).toBe(mockSocket);
+  });
+
+  it("does not reconnect or throw when an idle connection fails later", async () => {
+    vi.useFakeTimers();
+    try {
+      const socket: any = Object.assign(new EventEmitter(), {
+        destroyed: false,
+        destroy: vi.fn(),
+      });
+      vi.mocked(net.createConnection).mockReturnValue(socket);
+
+      const connecting = connectVsock("/tmp/vsock.sock");
+      socket.emit("connect");
+      await connecting;
+
+      expect(() => socket.emit("error", new Error("ECONNRESET"))).not.toThrow();
+      expect(() => socket.emit("error", new Error("again"))).not.toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(socket.destroy).toHaveBeenCalled();
+      expect(net.createConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("serializes access using acquireVmLock", async () => {

@@ -1,13 +1,18 @@
 # @agent-sandbox/sdk
 
-> TypeScript/JavaScript client SDK for [Agent Sandbox](https://github.com/vivek1504/agent-sandbox) to run code in isolated Firecracker microVMs.
+> TypeScript/JavaScript client SDK for [Agent Sandbox](https://github.com/SheerWill007/Agent-Sandbox) to run code in isolated Firecracker microVMs.
 
-Uses native `fetch` (Node 18+, Deno, Bun, browsers).
+Uses native `fetch` (Node 20+, Deno, Bun, browsers).
 
 ## Install
 
+The package is not published to npm. Build it from this repository and install it by path:
+
 ```bash
-npm install @agent-sandbox/sdk
+cd Agent-Sandbox/backend/sdk/typescript
+npm ci && npm run build
+cd /path/to/your-project
+npm install /path/to/Agent-Sandbox/backend/sdk/typescript
 ```
 
 ## Quick Start
@@ -15,7 +20,7 @@ npm install @agent-sandbox/sdk
 ```ts
 import { Sandbox } from "@agent-sandbox/sdk";
 
-const sandbox = new Sandbox();
+const sandbox = new Sandbox({ apiKey: process.env.SANDBOX_API_KEY });
 
 // Create a session with a random ID
 const session = sandbox.create({ template: "python" });
@@ -41,7 +46,7 @@ const sandbox = new Sandbox();
 // Or point at a remote server
 const sandbox = new Sandbox({
   baseUrl: "https://sandbox.example.com",
-  headers: { Authorization: "Bearer sk-..." },
+  apiKey: process.env.SANDBOX_API_KEY,
   defaultTemplate: "node",
   defaultTimeout: 60_000,
 });
@@ -99,6 +104,9 @@ for await (const chunk of session.execStream("npm", { args: ["test"] })) {
 // Write a file
 await session.writeFile("index.js", 'console.log("hello")');
 
+// Write an executable script
+await session.writeFile("run.sh", "#!/bin/sh\necho hi", { mode: 0o755 });
+
 // Read a file
 const { content } = await session.readFile("index.js");
 
@@ -115,6 +123,7 @@ const templates = await sandbox.templates();
 
 // List active sessions
 const sessions = await sandbox.sessions();
+// [{ sessionId, state, template, createdAt, lastActivityAt }]
 
 // Health check
 const ok = await sandbox.healthy();
@@ -163,11 +172,15 @@ try {
 | `execStream(command, opts?)` | Execute with streaming output |
 | `run(shellCommand, opts?)` | Run a shell command via `sh -c` |
 | `runCode(code, opts?)` | Run code using the session's runtime |
-| `writeFile(path, content)` | Write a file to `/workspace` |
+| `writeFile(path, content, opts?)` | Write a file to `/workspace` |
 | `readFile(path)` | Read a file from `/workspace` |
 | `listFiles(path?, opts?)` | List files in `/workspace` |
 | `destroy()` | Destroy session and release resources |
 
+## Author
+
+William Law · [willx.tech](https://willx.tech) · [GitHub](https://github.com/SheerWill007)
+
 ## License
 
-GNU AFFERO GENERAL PUBLIC LICENSE
+[AGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for additional notices.

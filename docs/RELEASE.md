@@ -1,7 +1,6 @@
-# Agent Sandbox v1.0.0 - Release Documentation
+# Agent Sandbox Documentation
 
-**Release Date:** November 9, 2026  
-**Project:** Agent Sandbox  
+**Current release:** v1.0.0 (November 9, 2026). Changes since then are listed in [CHANGELOG.md](../CHANGELOG.md).  
 **Repository:** https://github.com/SheerWill007/Agent-Sandbox  
 **License:** AGPL-3.0
 
@@ -44,11 +43,11 @@
 ### Key Capabilities
 
 - **Hardware-Level Isolation:** Every session runs inside a Firecracker microVM with its own Linux kernel, protected by KVM hypervisor boundaries.
-- **Millisecond Boot Times:** Cold start from scratch in ~90ms (p50). Snapshot restoration in 1-5ms.
-- **Multi-Language Environments:** Pre-built templates for Node.js 22, Python 3.12, Go 1.23, and support for custom Dockerfiles.
+- **Millisecond Boot Times:** Cold start from scratch in ~90ms (p50). Snapshot restoration in 2.6ms (p50).
+- **Multi-Language Environments:** Pre-built templates for Node.js 22, Python 3.12, Go 1.24, and support for custom Dockerfiles.
 - **Network Isolation:** Per-VM Linux network namespace with dedicated veth pair, TAP device, iptables egress rules, and optional DNS/IP filtering.
 - **Three Integration Interfaces:** TypeScript SDK, REST API, and MCP Server (stdio + SSE transports).
-- **Automatic Cleanup:** Ephemeral sessions with 30-minute idle TTL, automatic resource reclamation, and startup orphan recovery.
+- **Automatic Cleanup:** Ephemeral sessions with a configurable idle TTL (30 minutes by default), automatic resource reclamation, and startup orphan recovery.
 
 ### Use Cases
 
@@ -115,7 +114,7 @@
 | **RAM** | 2 GB minimum (128 MB per concurrent VM + host overhead) |
 | **Disk** | 10 GB free space for templates, snapshots, and jail directories |
 | **Firecracker** | v1.0.0+ (Jailer binary required) |
-| **Node.js** | v20.12.0 or later |
+| **Node.js** | v22.12.0 or later |
 | **Docker** | v20.10+ (required for template builds only) |
 | **Permissions** | Root access or `CAP_NET_ADMIN`, `CAP_SYS_ADMIN` capabilities |
 
@@ -168,12 +167,12 @@ sudo apt-get install -y \
   dnsmasq-base \
   socat
 
-# Install Node.js v20.x
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+# Install Node.js v22.x
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # Verify Node.js version
-node --version  # Should be v20.12.0 or later
+node --version  # Should be v22.12.0 or later
 ```
 
 #### 2. Install Docker (for template builds)
@@ -245,7 +244,7 @@ git clone https://github.com/SheerWill007/Agent-Sandbox.git
 cd Agent-Sandbox/backend
 
 # Install Node.js dependencies
-npm install
+npm ci
 
 # Build TypeScript to JavaScript
 npm run build
@@ -282,7 +281,8 @@ sudo ls -l /var/lib/agent-sandbox/artifacts/templates/
 sudo npm run keys -- create production-key
 
 # Save the printed API key (it will not be shown again)
-# Example output: Created API key: sk_test_abc123...
+# Example output:   API Key:    sk_test_abc123...
+# Add --scopes exec,admin,metrics to allow key management and metrics access
 ```
 
 #### 9. Start the Server
@@ -302,8 +302,8 @@ sudo npm start
 # Install system dependencies
 sudo dnf install -y curl wget git gcc gcc-c++ make iptables iproute dnsmasq socat
 
-# Install Node.js v20.x
-curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash -
+# Install Node.js v22.x
+curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
 sudo dnf install -y nodejs
 
 # Install Docker
@@ -445,11 +445,11 @@ curl -H "Authorization: Bearer $SANDBOX_API_KEY" \
   http://localhost:3000/exec/templates
 
 # Expected output:
-# [
-#   {"name":"node","displayName":"Node.js 22","..."},
-#   {"name":"python","displayName":"Python 3.12","..."},
-#   {"name":"go","displayName":"Go 1.23","..."}
-# ]
+# {"templates":[
+#   {"name":"node","displayName":"Node.js 22", ...},
+#   {"name":"python","displayName":"Python 3.12", ...},
+#   {"name":"go","displayName":"Go 1.24", ...}
+# ]}
 ```
 
 ### 3. Execute Your First Command
@@ -466,15 +466,17 @@ curl -X POST http://localhost:3000/exec/my-first-session/execute \
 
 # Expected output:
 # {
-#   "type": "output",
+#   "exitCode": 0,
+#   "duration": 42,
 #   "output": [
-#     {"type":"stream","stream":"stdout","data":"Hello from Agent Sandbox!\n"}
-#   ],
-#   "exitCode": 0
+#     {"stream":"stdout","data":"Hello from Agent Sandbox!\n","ts":1767100000000}
+#   ]
 # }
 ```
 
 ### 4. Write and Execute a File
+
+The first request for a session decides its template, so name it on the write:
 
 ```bash
 # Write a Python script
@@ -482,6 +484,7 @@ curl -X POST http://localhost:3000/exec/my-session/write \
   -H "Authorization: Bearer $SANDBOX_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
+    "template": "python",
     "path": "hello.py",
     "content": "import sys\nprint(f\"Python {sys.version}\")"
   }'
@@ -491,7 +494,6 @@ curl -X POST http://localhost:3000/exec/my-session/execute \
   -H "Authorization: Bearer $SANDBOX_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "template": "python",
     "command": "python3",
     "args": ["hello.py"]
   }'
@@ -500,7 +502,7 @@ curl -X POST http://localhost:3000/exec/my-session/execute \
 ### 5. Install a Package
 
 ```bash
-curl -X POST http://localhost:3000/exec/my-session/execute \
+curl -X POST http://localhost:3000/exec/my-node-session/execute \
   -H "Authorization: Bearer $SANDBOX_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -525,7 +527,7 @@ curl -X DELETE -H "Authorization: Bearer $SANDBOX_API_KEY" \
 ### Prerequisites
 
 - Linux with KVM support
-- Node.js v20.12+
+- Node.js v22.12+
 - Docker v20.10+
 - Git
 
@@ -538,7 +540,7 @@ cd Agent-Sandbox
 
 # 2. Install backend dependencies
 cd backend
-npm install
+npm ci
 
 # 3. Build TypeScript
 npm run build
@@ -562,9 +564,9 @@ sudo ./templates/build.sh myenv
 
 # 8. Build SDK (optional)
 cd sdk/typescript
-npm install
+npm ci
 npm run build
-npm pack  # Creates agent-sandbox-sdk-1.0.0.tgz
+npm pack  # Creates an installable .tgz
 ```
 
 ### Running in Development Mode
@@ -599,7 +601,7 @@ Create a systemd service unit for production deployment.
 [Unit]
 Description=Agent Sandbox - Hardware-Isolated Execution for AI Agents
 Documentation=https://github.com/SheerWill007/Agent-Sandbox
-After=network.target docker.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -634,7 +636,8 @@ LimitNPROC=32768
 NoNewPrivileges=false
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/agent-sandbox
+# /run holds the network namespaces and the xtables lock
+ReadWritePaths=/var/lib/agent-sandbox /run
 PrivateTmp=yes
 
 # Logging
@@ -847,7 +850,7 @@ sudo certbot renew --dry-run
 
 ### Environment Configuration
 
-All configuration is supplied via environment variables. Create `/opt/agent-sandbox/backend/.env` for production settings.
+All configuration is supplied via environment variables; the server does not load `.env` files itself. Create `/opt/agent-sandbox/backend/.env` for production settings.
 
 #### Production `.env` Example
 
@@ -861,7 +864,6 @@ LOG_LEVEL=info
 AUTH_ENABLED=true
 AUTH_KEYS_PATH=/var/lib/agent-sandbox/keys.json
 AUTH_KEY_PREFIX=sk_prod_
-MCP_AUTH_TOKEN=your-secure-mcp-token-here
 
 # Firecracker Paths
 FIRECRACKER_BIN=/usr/local/bin/firecracker
@@ -910,6 +912,10 @@ Update your systemd service file to load the `.env` file:
 EnvironmentFile=/opt/agent-sandbox/backend/.env
 ```
 
+Without systemd, use `node --env-file=.env dist/server.js`.
+
+`VM_DNS_MODE` and `VM_DEST_MODE` accept only `none`, `allow` or `deny`. The server refuses to start on any other value, or on a malformed `VM_DEST_RULES` entry, rather than run without the intended filter.
+
 ---
 
 ### Security Hardening
@@ -925,7 +931,7 @@ sudo iptables -A INPUT -p tcp --dport 80 -j ACCEPT
 sudo iptables -A INPUT -p tcp --dport 443 -j ACCEPT
 
 # Block direct access to Agent Sandbox port (3000) from external sources
-sudo iptables -A INPUT -p tcp --dport 3000 ! -s 127.0.0.1 -j DROP
+sudo iptables -A INPUT -p tcp --dport 3000 ! -i lo -j DROP
 
 # Allow established connections
 sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
@@ -938,16 +944,17 @@ sudo netfilter-persistent save
 
 ```bash
 # Rotate a key (disables old, creates new with same settings)
-npm run keys rotate <key-id>
+sudo npm run keys -- rotate <key-id>
 
-# Schedule regular rotation (e.g., every 90 days)
-# Add to crontab: 0 0 1 */3 * /opt/agent-sandbox/backend/scripts/rotate-keys.sh
+# Revoke a key; a running server honours the change on the next request
+sudo npm run keys -- revoke <key-id>
 ```
 
 #### 3. Resource Monitoring
 
 ```bash
 # Monitor active VMs
+# (needs the exec scope; add admin to see sessions of every key)
 curl -H "Authorization: Bearer $ADMIN_KEY" http://localhost:3000/exec/
 
 # Monitor Prometheus metrics
@@ -969,8 +976,10 @@ curl -H "Authorization: Bearer $METRICS_KEY" http://localhost:3000/metrics
 # Monitor for errors
 sudo journalctl -u agent-sandbox -p err -f
 
-# Monitor for authentication failures
-sudo journalctl -u agent-sandbox | grep "Auth failed"
+# Monitor for rejected requests
+sudo journalctl -u agent-sandbox -o cat | grep -E '"statusCode":(401|403|429)'
+
+# Authentication results are also counted in the auth_requests_total metric
 
 # Ship logs to external service (e.g., Elasticsearch, Splunk, Datadog)
 # Configure in your logging aggregator to scrape journalctl or stdout
@@ -1036,7 +1045,7 @@ GET /health
 GET /ready
 ```
 
-Returns 200 if ready, 503 if not (e.g., high memory usage).
+Returns 200 if ready, 503 if the server's heap usage is above 500 MB.
 
 #### List Templates
 
@@ -1047,20 +1056,19 @@ Authorization: Bearer <key>
 
 **Response:**
 ```json
-[
-  {
-    "name": "node",
-    "displayName": "Node.js 22",
-    "description": "Node.js 22 with npm, pnpm, git, curl",
-    "tools": ["node", "npm", "pnpm", "git", "curl"]
-  },
-  {
-    "name": "python",
-    "displayName": "Python 3.12",
-    "description": "Python 3.12 with pip, git, curl",
-    "tools": ["python3", "pip", "git", "curl"]
-  }
-]
+{
+  "templates": [
+    {
+      "name": "node",
+      "displayName": "Node.js 22",
+      "version": "1.0.0",
+      "description": "node environment template",
+      "tools": ["node", "npm", "pnpm", "sh"],
+      "baseImage": "alpine:3.22",
+      "createdAt": "2026-12-30T12:00:00.000Z"
+    }
+  ]
+}
 ```
 
 #### Execute Command
@@ -1074,27 +1082,32 @@ Content-Type: application/json
   "template": "python",
   "command": "python3",
   "args": ["-c", "print('Hello')"],
+  "cwd": ".",
   "env": {"MY_VAR": "value"},
   "timeout": 60000
 }
 ```
 
+Only `command` is required. `template` applies when the request creates the session (default `node`), `cwd` is relative to `/workspace`, and `timeout` is in milliseconds (default 60000, maximum 300000).
+
 **Response:**
 ```json
 {
-  "type": "output",
+  "exitCode": 0,
+  "duration": 42,
   "output": [
-    {"type": "stream", "stream": "stdout", "data": "Hello\n"}
-  ],
-  "exitCode": 0
+    {"stream": "stdout", "data": "Hello\n", "ts": 1767100000000}
+  ]
 }
 ```
 
 **Streaming Response (with `Accept: application/x-ndjson`):**
 ```
-{"type":"stream","stream":"stdout","data":"Hello\n"}
-{"type":"exit","exitCode":0}
+{"type":"stream","id":"<message id>","stream":"stdout","data":"Hello\n","ts":1767100000000}
+{"type":"result","exitCode":0,"duration":42}
 ```
+
+If the command cannot run, the last line is `{"type":"error","error":"..."}` instead.
 
 #### Write File
 
@@ -1104,15 +1117,19 @@ Authorization: Bearer <key>
 Content-Type: application/json
 
 {
+  "template": "python",
   "path": "hello.py",
-  "content": "print('Hello World')"
+  "content": "print('Hello World')",
+  "mode": 420
 }
 ```
+
+`template` and `mode` are optional. `mode` is the file permission as a decimal integer (420 is `0o644`, 493 is `0o755`).
 
 **Response:**
 ```json
 {
-  "type": "success"
+  "bytesWritten": 20
 }
 ```
 
@@ -1126,10 +1143,12 @@ Authorization: Bearer <key>
 **Response:**
 ```json
 {
-  "type": "file",
-  "content": "print('Hello World')"
+  "content": "print('Hello World')",
+  "size": 20
 }
 ```
+
+Content is decoded as UTF-8. Returns 404 if the file does not exist.
 
 #### List Files
 
@@ -1141,10 +1160,9 @@ Authorization: Bearer <key>
 **Response:**
 ```json
 {
-  "type": "files",
   "files": [
-    {"name": "hello.py", "type": "file", "size": 20},
-    {"name": "data", "type": "directory"}
+    {"path": "hello.py", "type": "file", "size": 20},
+    {"path": "data", "type": "dir", "size": 0}
   ]
 }
 ```
@@ -1159,7 +1177,7 @@ Authorization: Bearer <key>
 **Response:**
 ```json
 {
-  "message": "Session destroyed"
+  "destroyed": true
 }
 ```
 
@@ -1176,13 +1194,40 @@ Authorization: Bearer <key>
   "sessions": [
     {
       "sessionId": "my-session",
+      "state": "active",
       "template": "node",
-      "createdAt": "2024-01-01T12:00:00.000Z",
-      "lastActivityAt": "2024-01-01T12:05:00.000Z"
+      "createdAt": 1767100000000,
+      "lastActivityAt": 1767100300000
     }
   ]
 }
 ```
+
+#### Manage API Keys
+
+These endpoints require the `admin` scope.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/admin/keys` | List keys (never includes key material) |
+| `POST` | `/admin/keys` | Create a key from `name`, `scopes`, `rateLimit` (requests per minute, 0 = unlimited) and `expiresAt` (Unix ms) |
+| `POST` | `/admin/keys/:id/rotate` | Disable a key and issue a replacement |
+| `POST` | `/admin/keys/:id/revoke` | Disable a key |
+| `DELETE` | `/admin/keys/:id` | Delete a key |
+
+#### Errors
+
+Errors are returned as `{"error": "message"}`.
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid input, path outside the workspace, or command not found |
+| 401 / 403 | Missing or invalid key / missing scope or session owned by another key |
+| 404 | Unknown template, file or endpoint |
+| 413 | Body larger than 10 MB |
+| 429 | Rate limit exceeded; see `Retry-After` |
+| 503 | No free VM slot, or template not installed |
+| 504 | Command timed out |
 
 ---
 
@@ -1193,10 +1238,8 @@ The TypeScript SDK provides a type-safe client for Agent Sandbox.
 ### Installation
 
 ```bash
-# From npm (once published)
-npm install @agent-sandbox/sdk
-
-# From local build
+# The SDK is not on npm; build it, then install it by path
+cd /path/to/Agent-Sandbox/backend/sdk/typescript && npm ci && npm run build
 npm install /path/to/Agent-Sandbox/backend/sdk/typescript
 ```
 
@@ -1258,7 +1301,7 @@ Agent Sandbox provides a Model Context Protocol server for integration with MCP-
 
 ### Stdio Transport
 
-For local MCP clients (Claude Desktop, Cline, Roo Cline):
+For local MCP clients on the Linux host. The process manages VMs itself, so it needs the same root privileges as the server. Run either this or the HTTP server on a host, not both: each would assign the same network slots.
 
 #### Configuration (`~/.config/Claude/claude_desktop_config.json`):
 
@@ -1266,8 +1309,8 @@ For local MCP clients (Claude Desktop, Cline, Roo Cline):
 {
   "mcpServers": {
     "agent-sandbox": {
-      "command": "node",
-      "args": ["/path/to/Agent-Sandbox/backend/dist/mcp/stdio.js"]
+      "command": "sudo",
+      "args": ["-n", "node", "/path/to/Agent-Sandbox/backend/dist/mcp/stdio.js"]
     }
   }
 }
@@ -1275,30 +1318,29 @@ For local MCP clients (Claude Desktop, Cline, Roo Cline):
 
 ### SSE Transport
 
-For remote MCP clients over HTTP:
+For remote MCP clients over HTTP, point the client at the server's `/mcp` endpoint and send an API key with the `exec` scope on every request:
 
-```http
-POST http://localhost:3000/mcp
-Authorization: Bearer <MCP_AUTH_TOKEN>
-Content-Type: application/json
+```typescript
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 
-{
-  "jsonrpc": "2.0",
-  "method": "tools/call",
-  "params": {
-    "name": "execute",
-    "arguments": {
-      "sessionId": "test",
-      "template": "python",
-      "command": "python3",
-      "args": ["--version"]
-    }
+const headers = { Authorization: `Bearer ${process.env.SANDBOX_API_KEY}` };
+const transport = new SSEClientTransport(new URL("http://localhost:3000/mcp"), {
+  requestInit: { headers },
+  eventSourceInit: {
+    fetch: (url, init) => fetch(url, { ...init, headers: { ...init.headers, ...headers } }),
   },
-  "id": 1
-}
+});
+
+const client = new Client({ name: "example", version: "1.0.0" });
+await client.connect(transport);
+await client.callTool({
+  name: "execute",
+  arguments: { sessionId: "test", template: "python", command: "python3", args: ["--version"] },
+});
 ```
 
-Set `MCP_AUTH_TOKEN` in your environment variables.
+The client opens a `GET /mcp` event stream and posts messages to the `/mcp/messages` URL the server announces.
 
 ---
 
@@ -1331,7 +1373,7 @@ Error: Cannot access /dev/kvm: No such file or directory
 3. Check permissions:
    ```bash
    ls -l /dev/kvm
-   sudo chmod 666 /dev/kvm  # Temporary fix
+   sudo usermod -aG kvm $USER  # then log in again; not needed when running as root
    ```
 
 ---
@@ -1364,8 +1406,7 @@ Failed to create jail directory
 
 4. Set `STRICT_PERMISSIONS=false` for development (not recommended for production):
    ```bash
-   export STRICT_PERMISSIONS=false
-   sudo npm start
+   sudo STRICT_PERMISSIONS=false npm start
    ```
 
 ---
@@ -1374,7 +1415,7 @@ Failed to create jail directory
 
 **Symptoms:**
 ```
-Error: Template "python" not found
+Unknown template "python". Available: node
 ```
 
 **Solutions:**
@@ -1410,8 +1451,7 @@ Error: listen EADDRINUSE: address already in use :::3000
 
 2. Kill the process or change the port:
    ```bash
-   export PORT=3001
-   sudo npm start
+   sudo PORT=3001 npm start
    ```
 
 ---
@@ -1420,7 +1460,7 @@ Error: listen EADDRINUSE: address already in use :::3000
 
 **Symptoms:**
 ```
-Error: VM boot timeout after 30000ms
+Error: socket timeout
 ```
 
 **Solutions:**
@@ -1428,7 +1468,7 @@ Error: VM boot timeout after 30000ms
    ```bash
    firecracker --version
    ```
-   Must be v1.0.0 or later.
+   Must be v1.0.0 or later. After upgrading Firecracker, rebuild the templates.
 
 2. Verify network namespace creation:
    ```bash
@@ -1440,10 +1480,10 @@ Error: VM boot timeout after 30000ms
    sudo dmesg | tail -50
    ```
 
-4. Increase VM memory if needed:
+4. Increase VM memory if needed. Memory is fixed when the snapshot is taken, so rebuild the template with the new size, and raise the cgroup limit to match when starting the server:
    ```bash
-   export VM_MEM_SIZE_MIB=256
-   sudo npm start
+   sudo VM_MEM_SIZE_MIB=256 ./templates/build.sh node
+   sudo VM_MEMORY_LIMIT_BYTES=268435456 npm start
    ```
 
 ---
@@ -1493,7 +1533,7 @@ Error: Invalid API key
 **Solutions:**
 1. Verify API key is correct and not expired:
    ```bash
-   npm run keys list
+   sudo npm run keys -- list
    ```
 
 2. Check key format (must start with configured prefix, default `sk_test_`):
@@ -1509,8 +1549,7 @@ Error: Invalid API key
 4. Check if authentication is enabled:
    ```bash
    # Disable auth for testing (NOT for production)
-   export AUTH_ENABLED=false
-   sudo npm start
+   sudo AUTH_ENABLED=false npm start
    ```
 
 ---
@@ -1539,6 +1578,7 @@ Agent-Sandbox/
 ├── docs/
 │   └── RELEASE.md
 ├── LICENSE
+├── NOTICE
 └── README.md
 ```
 
@@ -1611,7 +1651,7 @@ Contributions are welcome! Please follow these guidelines:
 # Clone and install
 git clone https://github.com/SheerWill007/Agent-Sandbox.git
 cd Agent-Sandbox/backend
-npm install
+npm ci
 
 # Run tests
 npm test
@@ -1622,7 +1662,7 @@ npm start
 
 ### Coding Standards
 
-- **TypeScript:** Strict mode enabled, no `any` types without explicit comment justification
+- **TypeScript:** Strict mode enabled, prefer explicit types over `any`
 - **Formatting:** Follow `.editorconfig` and match the surrounding code; `npm run build` must type-check cleanly
 - **Testing:** Write tests for all new features and bug fixes (Vitest)
 - **Commit Messages:** Follow [Conventional Commits](https://www.conventionalcommits.org/)
@@ -1663,11 +1703,11 @@ Agent Sandbox is licensed under the **GNU Affero General Public License version 
 
 You are free to use, study, modify, and distribute this software under the terms of the AGPL-3.0. If you run a modified version of this software as a network service, you must make the complete corresponding source code available to users of that service under the same license.
 
-See the `LICENSE` file in the repository root for the full license text.
+See the `LICENSE` file in the repository root for the full license text, and `NOTICE` for the ISC notice that must accompany all copies.
 
 ### Author
 
-**William Law (Vivek Jadhav)**
+**William Law**
 
 - Website: https://willx.tech
 - GitHub: https://github.com/SheerWill007
@@ -1689,7 +1729,5 @@ Agent Sandbox is built on top of excellent open-source projects:
 Special thanks to the Firecracker team at AWS for creating a secure, lightweight VMM that makes this project possible.
 
 ---
-
-**End of Release Documentation**
 
 For support, issues, or contributions, visit https://github.com/SheerWill007/Agent-Sandbox.

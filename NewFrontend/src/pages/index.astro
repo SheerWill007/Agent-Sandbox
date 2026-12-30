@@ -1,9 +1,7 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
+import { author, authorUrl, documentation, repository } from '../data/site';
 import '../styles/agent-sandbox.css';
-
-const repository = 'https://github.com/SheerWill007/Agent-Sandbox';
-const documentation = `${repository}/blob/main/docs/RELEASE.md`;
 ---
 
 <SiteLayout>
@@ -23,8 +21,12 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
       <span></span><span></span>
     </button>
   </header>
+  <nav class="mobile-navigation" id="mobile-navigation" aria-label="Mobile navigation" hidden>
+    <a href="#why-sandbox">Why sandbox</a><a href="#architecture">Architecture</a><a href="#quickstart">Quick start</a>
+    <a href={repository} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a><a href={documentation} target="_blank" rel="noreferrer">Read the docs <span aria-hidden="true">↗</span></a>
+  </nav>
 
-  <main id="top">
+  <main id="top" tabindex="-1">
     <section class="hero page-wrap">
       <div class="hero-copy">
         <a class="release-pill" href={`${repository}/releases`} target="_blank" rel="noreferrer">
@@ -42,7 +44,7 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
         <div class="hero-note"><span aria-hidden="true">⌁</span> Firecracker microVMs <i></i> Linux + KVM <i></i> TypeScript SDK · REST · MCP</div>
       </div>
 
-      <div class="hero-visual" aria-label="A code task running inside an isolated Agent Sandbox microVM">
+      <div class="hero-visual" role="img" aria-label="A code task running inside an isolated Agent Sandbox microVM">
         <div class="visual-glow"></div>
         <div class="vm-card">
           <div class="vm-topbar">
@@ -58,9 +60,9 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
               <span class="side-item"><b>03</b> Network</span>
               <div class="side-divider"></div>
               <span class="side-label">LIMITS</span>
-              <span class="limit"><i></i> CPU <b>2 vCPU</b></span>
-              <span class="limit"><i></i> Memory <b>512 MB</b></span>
-              <span class="limit"><i></i> Lifetime <b>ephemeral</b></span>
+              <span class="limit"><i></i> CPU <b>1 vCPU</b></span>
+              <span class="limit"><i></i> Memory <b>128 MB</b></span>
+              <span class="limit"><i></i> Idle TTL <b>30 min</b></span>
             </div>
             <div class="terminal">
               <div class="terminal-head"><span>agent / execute</span><span>python · isolated</span></div>
@@ -78,17 +80,16 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
             <span><i></i> KVM boundary</span><span class="bottom-line"></span><span>Firecracker</span><span class="bottom-line"></span><span>Jailer</span>
           </div>
         </div>
-        <div class="float-chip chip-snapshot"><span>↻</span><div><b>Snapshot restore</b><small>1–5 ms</small></div></div>
+        <div class="float-chip chip-snapshot"><span>↻</span><div><b>Snapshot restore</b><small>2.6 ms p50</small></div></div>
         <div class="float-chip chip-network"><span>⌁</span><div><b>Private network</b><small>Isolated per VM</small></div></div>
         <div class="visual-index">01 <span>/</span> EXECUTION BOUNDARY</div>
       </div>
-      <div class="hero-scroll"><span></span> Scroll to explore</div>
     </section>
 
     <section class="metrics page-wrap" aria-label="Project highlights">
       <div class="metric-intro"><span class="section-kicker">BUILT FOR REAL WORK</span><p>Fast enough for agents.<br /><span>Contained by design.</span></p></div>
       <div class="metric"><strong>~90<span>ms</span></strong><span>cold start p50<br />reference environment</span></div>
-      <div class="metric"><strong>1–5<span>ms</span></strong><span>snapshot restore<br />measured p50</span></div>
+      <div class="metric"><strong>2.6<span>ms</span></strong><span>snapshot restore p50<br />reference environment</span></div>
       <div class="metric"><strong>3<span> paths</span></strong><span>TypeScript SDK · REST API<br />MCP server</span></div>
     </section>
 
@@ -153,9 +154,9 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
         <p>Keep your application’s interface simple while the sandbox handles the execution boundary.</p>
       </div>
       <div class="tool-grid">
-        <article><span class="tool-mark">TS</span><div><h3>TypeScript SDK</h3><p>Zero runtime dependencies. A typed interface for creating sessions and running work.</p></div><span class="tool-arrow">↗</span></article>
-        <article><span class="tool-mark rest-mark">API</span><div><h3>REST API</h3><p>HTTP endpoints for session and execution operations from any client.</p></div><span class="tool-arrow">↗</span></article>
-        <article><span class="tool-mark mcp-mark">⌘</span><div><h3>MCP server</h3><p>Connect agent tooling through stdio or SSE transports.</p></div><span class="tool-arrow">↗</span></article>
+        <a class="tool-card" href={`${repository}/tree/main/backend/sdk/typescript`} target="_blank" rel="noreferrer"><span class="tool-mark" aria-hidden="true">TS</span><div><h3>TypeScript SDK</h3><p>Zero runtime dependencies. A typed interface for creating sessions and running work.</p></div><span class="tool-arrow" aria-hidden="true">↗</span></a>
+        <a class="tool-card" href={`${documentation}#api-documentation`} target="_blank" rel="noreferrer"><span class="tool-mark rest-mark" aria-hidden="true">API</span><div><h3>REST API</h3><p>HTTP endpoints for session and execution operations from any client.</p></div><span class="tool-arrow" aria-hidden="true">↗</span></a>
+        <a class="tool-card" href={`${documentation}#mcp-integration`} target="_blank" rel="noreferrer"><span class="tool-mark mcp-mark" aria-hidden="true">⌘</span><div><h3>MCP server</h3><p>Connect agent tooling through stdio or SSE transports.</p></div><span class="tool-arrow" aria-hidden="true">↗</span></a>
       </div>
     </section>
 
@@ -166,16 +167,16 @@ const documentation = `${repository}/blob/main/docs/RELEASE.md`;
           <h2>Bring up the<br /><span>execution layer.</span></h2>
           <p>Agent Sandbox runs on Linux with KVM. Start with the release guide for prerequisites, Firecracker setup, templates, and deployment steps.</p>
           <a class="button button-primary" href={documentation} target="_blank" rel="noreferrer">Open installation guide <span aria-hidden="true">↗</span></a>
-          <p class="prerequisite"><span>REQUIRES</span> Linux · KVM · Firecracker · Node.js 20.12+</p>
+          <p class="prerequisite"><span>REQUIRES</span> Linux · KVM · Firecracker · Node.js 22.12+</p>
         </div>
         <div class="code-card">
-          <div class="code-top"><span><i></i> QUICK START / SOURCE</span><button class="copy-button" type="button" data-copy aria-label="Copy clone and build commands">COPY</button></div>
-          <pre><code><span class="code-comment"># Get the source</span>
+          <div class="code-top"><span><i></i> QUICK START / SOURCE</span><button class="copy-button" type="button" data-copy >COPY<span class="visually-hidden"> clone and build commands</span></button><span class="visually-hidden" role="status" data-copy-status></span></div>
+          <pre tabindex="0" aria-label="Quick start commands"><code><span class="code-comment"># Get the source</span>
 git clone https://github.com/SheerWill007/Agent-Sandbox.git
 cd Agent-Sandbox/backend
 
 <span class="code-comment"># Install and build the backend</span>
-npm install
+npm ci
 npm run build
 
 <span class="code-comment"># Continue with host setup and templates</span>
@@ -197,35 +198,52 @@ npm run build
     <a class="brand footer-brand" href="#top"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>agent<span class="brand-light">sandbox</span></span></a>
     <span>Hardware-isolated execution for AI agents.</span>
     <div><a href={repository} target="_blank" rel="noreferrer">GitHub</a><a href={documentation} target="_blank" rel="noreferrer">Documentation</a><a href={`${repository}/blob/main/LICENSE`} target="_blank" rel="noreferrer">License</a></div>
-    <small>© 2026 Agent Sandbox contributors</small>
+    <small>Built by <a href={authorUrl} target="_blank" rel="noreferrer">{author}</a> · AGPL-3.0</small>
   </footer>
 
-  <div class="mobile-navigation" id="mobile-navigation" hidden>
-    <a href="#why-sandbox">Why sandbox</a><a href="#architecture">Architecture</a><a href="#quickstart">Quick start</a>
-    <a href={repository} target="_blank" rel="noreferrer">GitHub ↗</a><a href={documentation} target="_blank" rel="noreferrer">Read the docs ↗</a>
-  </div>
-
   <script>
-    const menuButton = document.querySelector<HTMLButtonElement>('.menu-toggle');
-    const mobileNavigation = document.querySelector<HTMLElement>('#mobile-navigation');
-    menuButton?.addEventListener('click', () => {
-      const isOpen = menuButton.getAttribute('aria-expanded') === 'true';
-      menuButton.setAttribute('aria-expanded', String(!isOpen));
-      menuButton.setAttribute('aria-label', isOpen ? 'Open navigation' : 'Close navigation');
-      if (mobileNavigation) mobileNavigation.hidden = isOpen;
+    const menuButton = document.querySelector<HTMLButtonElement>('.menu-toggle')!;
+    const mobileNavigation = document.querySelector<HTMLElement>('#mobile-navigation')!;
+
+    function setMenu(open: boolean) {
+      mobileNavigation.hidden = !open;
+      menuButton.setAttribute('aria-expanded', String(open));
+      menuButton.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+    }
+
+    menuButton.addEventListener('click', () => setMenu(Boolean(mobileNavigation.hidden)));
+    mobileNavigation.addEventListener('click', event => {
+      if ((event.target as Element).closest('a')) setMenu(false);
     });
-    mobileNavigation?.querySelectorAll('a').forEach(link => link.addEventListener('click', () => {
-      mobileNavigation.hidden = true;
-      menuButton?.setAttribute('aria-expanded', 'false');
-      menuButton?.setAttribute('aria-label', 'Open navigation');
-    }));
-    document.querySelector<HTMLButtonElement>('[data-copy]')?.addEventListener('click', async event => {
-      const button = event.currentTarget as HTMLButtonElement;
-      const code = document.querySelector('pre code')?.textContent;
-      if (!code) throw new Error('Quick-start commands are missing');
-      await navigator.clipboard.writeText(code.replace(/^#.*(?:\r?\n|$)/gm, '').replace(/\n{3,}/g, '\n\n').trim());
-      button.textContent = 'COPIED';
-      window.setTimeout(() => { button.textContent = 'COPY'; }, 1600);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !mobileNavigation.hidden) {
+        setMenu(false);
+        menuButton.focus();
+      }
+    });
+
+    const copyButton = document.querySelector<HTMLButtonElement>('[data-copy]')!;
+    const copyLabel = copyButton.firstChild!;
+    const copyStatus = document.querySelector<HTMLElement>('[data-copy-status]')!;
+    let copyReset: number | undefined;
+    copyButton.addEventListener('click', async () => {
+      const commands = document.querySelector('.code-card pre code')!.textContent!
+        .split('\n')
+        .filter(line => line.trim() && !line.startsWith('#'))
+        .join('\n');
+      let copied = true;
+      try {
+        await navigator.clipboard.writeText(commands);
+      } catch {
+        copied = false;
+      }
+      copyLabel.textContent = copied ? 'COPIED' : 'COPY FAILED';
+      copyStatus.textContent = copied ? 'Commands copied' : 'Copy failed; select the text instead';
+      window.clearTimeout(copyReset);
+      copyReset = window.setTimeout(() => {
+        copyLabel.textContent = 'COPY';
+        copyStatus.textContent = '';
+      }, 2000);
     });
   </script>
 </SiteLayout>

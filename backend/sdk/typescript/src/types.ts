@@ -1,4 +1,3 @@
-
 /** Options for creating a Sandbox client. */
 export interface SandboxClientOptions {
   /** Base URL (default: "http://localhost:3000"). */
@@ -59,6 +58,12 @@ export interface StreamChunk {
   ts?: number;
 }
 
+/** Options for writing a file. */
+export interface WriteOptions {
+  /** Permission bits, e.g. 0o755 for an executable script. */
+  mode?: number;
+}
+
 /** Result of writing a file. */
 export interface WriteResult {
   bytesWritten: number;
@@ -91,14 +96,16 @@ export interface Template {
 
 /** Session info */
 export interface SessionInfo {
-  id: string;
-  state: string;
+  sessionId: string;
+  state: "creating" | "active" | "destroying";
+  template: string;
+  /** Unix time in milliseconds. */
   createdAt: number;
-  lastActivity: number;
-  templateName?: string;
+  /** Unix time in milliseconds. */
+  lastActivityAt: number;
 }
 
-/** Error thrown by the SDK*/
+/** Error thrown by the SDK. */
 export class SandboxError extends Error {
   constructor(
     message: string,

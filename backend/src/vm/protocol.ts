@@ -1,4 +1,5 @@
 import type { Socket } from "net";
+import { StringDecoder } from "string_decoder";
 import { vmLogger } from "../logger.js";
 import { vsockErrors } from "../metrics.js";
 
@@ -10,6 +11,8 @@ export function readVsockResponse(
 ): Promise<{ type: string; data: any; error?: string }> {
   return new Promise((resolve, reject) => {
     let buffer = "";
+    // Multi-byte characters may be split across chunks.
+    const decoder = new StringDecoder("utf8");
 
     let onData: (chunk: Buffer) => void;
     let onError: (err: Error) => void;
@@ -19,17 +22,19 @@ export function readVsockResponse(
       socket.removeListener("data", onData);
       socket.removeListener("error", onError);
       socket.removeListener("end", onEnd);
+      socket.removeListener("close", onEnd);
     };
 
     const timer = setTimeout(() => {
       vmLogger.error({ timeoutMs: timeout }, "function execution timeout");
       vsockErrors.inc({ error_type: "timeout" });
+      cleanup();
       socket.destroy();
       reject(new Error("Function timeout"));
     }, timeout);
 
     onData = (chunk: Buffer) => {
-      buffer += chunk.toString();
+      buffer += decoder.write(chunk);
 
       if (buffer.length > 10 * 1024 * 1024) {
         clearTimeout(timer);
@@ -104,6 +109,7 @@ export function readVsockResponse(
     socket.on("data", onData);
     socket.on("error", onError);
     socket.on("end", onEnd);
+    // A socket destroyed because its VM exited emits only "close".
+    socket.on("close", onEnd);
   });
 }
-

@@ -6,7 +6,6 @@ import type {
   SessionInfo,
 } from "./types.js";
 
-
 export class Sandbox {
   private readonly _baseUrl: string;
   private readonly _defaultTemplate: string;
@@ -41,8 +40,7 @@ export class Sandbox {
   }
 
   create(opts: { template?: string } = {}): Session {
-    const id = globalThis.crypto?.randomUUID?.() ?? _fallbackUuid();
-    return this.session(id, opts);
+    return this.session(randomId(), opts);
   }
 
   async templates(): Promise<Template[]> {
@@ -75,10 +73,8 @@ export class Sandbox {
   }
 }
 
-
-function _fallbackUuid(): string {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
+/** 128 random bits. Unlike randomUUID, this also works on plain-HTTP pages. */
+function randomId(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }

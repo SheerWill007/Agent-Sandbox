@@ -7,10 +7,7 @@ import {
   formatBytes,
   computeStats,
   formatHeroBanner,
-  formatEnvironment,
-  formatRunConfig,
   formatSectionTable,
-  joinSideBySide,
   formatTable,
   type BenchmarkSuite,
 } from "./harness.js";

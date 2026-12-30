@@ -16,6 +16,7 @@ vi.mock("../session/session.js", () => ({
 
 import supertest from "supertest";
 import { app } from "../app.js";
+import { register } from "../metrics.js";
 import { sendSessionMessage } from "../session/gateway.js";
 import { destroySession, getAllSessions } from "../session/session.js";
 
@@ -61,6 +62,11 @@ describe("Exec REST Routes (/exec/*)", () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain("command is required");
+    });
+
+    it("rejects a request without a body with 400", async () => {
+      const res = await supertest(app).post("/exec/valid-session/execute");
+      expect(res.status).toBe(400);
     });
 
     it("rejects invalid args type with 400", async () => {
@@ -188,7 +194,35 @@ describe("Exec REST Routes (/exec/*)", () => {
     });
   });
 
+  describe("write options", () => {
+    it("passes template and mode through to the gateway", async () => {
+      vi.mocked(sendSessionMessage).mockResolvedValue({ type: "response", data: {} });
+      await supertest(app)
+        .post("/exec/sess-1/write")
+        .send({ path: "run.sh", content: "", template: "python", mode: 0o755 });
+
+      const call = vi.mocked(sendSessionMessage).mock.calls[0]!;
+      expect(call[1]).toMatchObject({ mode: 0o755 });
+      expect(call[4]).toBe("python");
+    });
+
+    it("rejects an invalid mode", async () => {
+      const res = await supertest(app)
+        .post("/exec/sess-1/write")
+        .send({ path: "a", content: "", mode: 4096 });
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe("GET /exec/:sessionId/read", () => {
+    it("returns 404 when the file does not exist", async () => {
+      vi.mocked(sendSessionMessage).mockRejectedValue(
+        new Error("ENOENT: no such file or directory, open '/workspace/x'"),
+      );
+      const res = await supertest(app).get("/exec/sess-1/read?path=x");
+      expect(res.status).toBe(404);
+    });
+
     it("requires path query parameter", async () => {
       const res = await supertest(app).get("/exec/sess-1/read");
       expect(res.status).toBe(400);
@@ -244,12 +278,21 @@ describe("Exec REST Routes (/exec/*)", () => {
           createdAt: Date.now(),
           lastActivityAt: Date.now(),
           state: "active",
+          vm: { firecrackerProcess: { pid: 1 } } as any,
         },
       ]);
 
       const res = await supertest(app).get("/exec/");
       expect(res.status).toBe(200);
-      expect(res.body.sessions).toHaveLength(1);
+      expect(res.body.sessions).toEqual([
+        {
+          sessionId: "sess-1",
+          state: "active",
+          template: "node",
+          createdAt: expect.any(Number),
+          lastActivityAt: expect.any(Number),
+        },
+      ]);
     });
   });
 
@@ -259,6 +302,22 @@ describe("Exec REST Routes (/exec/*)", () => {
       const res = await supertest(app).get("/exec/templates");
       expect(res.status).toBe(401);
       expect(res.body.error).toBe("API key required");
+    });
+
+    it("does not parse bodies of unauthenticated requests", async () => {
+      process.env.AUTH_ENABLED = "true";
+      const res = await supertest(app)
+        .post("/exec/sess-1/execute")
+        .set("Content-Type", "application/json")
+        .send("{ bad json ");
+      expect(res.status).toBe(401);
+    });
+
+    it("does not create a metric series per unknown URL", async () => {
+      const res = await supertest(app).get("/no-such-route-12345");
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe("Not found");
+      expect(await register.metrics()).not.toContain("no-such-route-12345");
     });
 
     it("rejects malformed JSON payload with 400", async () => {

@@ -50,6 +50,23 @@ describe("readVsockResponse", () => {
     expect(msg.data.statusCode).toBe(201);
   });
 
+  it("preserves multi-byte characters split across chunks", async () => {
+    const socket = makeFakeSocket();
+    const promise = readVsockResponse(socket, 5000);
+    const bytes = Buffer.from(JSON.stringify({ type: "response", data: "héllo 🌍" }) + "\n");
+
+    for (const byte of bytes) socket.push(Buffer.from([byte]));
+
+    expect((await promise).data).toBe("héllo 🌍");
+  });
+
+  it("rejects at once when the socket is destroyed because the VM exited", async () => {
+    const socket = makeFakeSocket();
+    const promise = readVsockResponse(socket, 5000);
+    socket.destroy();
+    await expect(promise).rejects.toThrow("Connection closed before response");
+  });
+
   it("rejects on timeout", async () => {
     const socket = makeFakeSocket();
     (socket as any).destroy = () => socket.end();

@@ -15,6 +15,8 @@ import {
   touchSession,
   destroySession,
   getAllSessions,
+  getSessionTtlMs,
+  startSessionReaper,
 } from "./session.js";
 import { cleanupVm } from "../vm/cleanup.js";
 import { removeEntry } from "./manifest.js";
@@ -81,6 +83,37 @@ describe("Session State Machine & Lifecycle", () => {
 
     expect(cleanupVm).toHaveBeenCalledWith("test-s4", mockVm);
     expect(getSession("test-s4")).toBeUndefined();
+  });
+
+  it("shares one teardown between concurrent destroy calls", async () => {
+    const s = createSession("test-double");
+    s.vm = { id: "vm" } as any;
+    await Promise.all([destroySession("test-double"), destroySession("test-double")]);
+    expect(cleanupVm).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the idle timeout from SESSION_TTL_MS", () => {
+    try {
+      process.env.SESSION_TTL_MS = "5000";
+      expect(getSessionTtlMs()).toBe(5000);
+      process.env.SESSION_TTL_MS = "soon";
+      expect(getSessionTtlMs()).toBe(1_800_000);
+    } finally {
+      delete process.env.SESSION_TTL_MS;
+    }
+    expect(getSessionTtlMs()).toBe(1_800_000);
+  });
+
+  it("reaps idle sessions, including ones that never got a VM", async () => {
+    vi.useFakeTimers();
+    try {
+      createSession("idle-no-vm");
+      startSessionReaper(1000);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(getSession("idle-no-vm")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists all active sessions", () => {

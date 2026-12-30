@@ -33,8 +33,8 @@ We are committed to providing a welcoming and inclusive environment for all cont
 Before you begin, ensure you have:
 
 - **Linux host** with KVM support (`/dev/kvm` accessible)
-- [**Firecracker**](https://github.com/firecracker-microvm/firecracker) v1.16.0+ and **Jailer** binaries
-- **Node.js** v18+ (v20 recommended)
+- [**Firecracker**](https://github.com/firecracker-microvm/firecracker) v1.0+ and **Jailer** binaries
+- **Node.js** v22.12+
 - **Docker** (for building templates)
 - **Root/sudo access** (for network namespaces, iptables, and Jailer)
 - **Git** for version control
@@ -68,21 +68,24 @@ echo "net.ipv4.ip_forward = 1" | sudo tee /etc/sysctl.d/99-ip-forward.conf
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/Agent-Sandbox.git
-cd Agent-Sandbox
+cd Agent-Sandbox/backend
 ```
+
+All commands below run from the `backend` directory.
 
 ### 2. Install Dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
-### 3. Download Kernel Artifact
+### 3. Install a Guest Kernel
+
+Obtain an uncompressed, Firecracker-compatible `vmlinux` as described in the [Firecracker getting started guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md).
 
 ```bash
 sudo mkdir -p /var/lib/agent-sandbox/artifacts
-wget https://github.com/SheerWill007/Agent-Sandbox/releases/download/Beta/vmlinux
-sudo mv vmlinux /var/lib/agent-sandbox/artifacts/
+sudo cp /path/to/vmlinux /var/lib/agent-sandbox/artifacts/
 sudo chown -R root:firecracker /var/lib/agent-sandbox/artifacts
 sudo chmod 750 /var/lib/agent-sandbox/artifacts
 ```
@@ -122,7 +125,7 @@ npm run test:watch
 ## Project Structure
 
 ```
-agent-sandbox/
+backend/
 ├── src/
 │   ├── auth/             # API key management, authentication middleware
 │   ├── bench/            # Benchmark harness and performance suites
@@ -131,6 +134,7 @@ agent-sandbox/
 │   ├── session/          # Session lifecycle, gateway, manifest
 │   ├── vm/               # VM management, networking, cleanup
 │   ├── app.ts            # Express app configuration
+│   ├── bootstrap.ts      # Host preparation shared by server and stdio MCP
 │   ├── server.ts         # HTTP server entrypoint
 │   ├── logger.ts         # Structured logging (Pino)
 │   └── metrics.ts        # Prometheus metrics
@@ -138,8 +142,6 @@ agent-sandbox/
 │   └── typescript/       # TypeScript/JavaScript SDK
 ├── templates/            # VM environment templates (Dockerfiles)
 ├── minimal-rootfs/       # Guest runtime and init scripts
-├── .github/
-│   └── workflows/        # CI/CD pipelines
 ├── package.json
 └── tsconfig.json
 ```
@@ -244,10 +246,10 @@ describe("myFunction", () => {
 
 ```bash
 # Run tests matching a pattern
-npm test -- --grep "authentication"
+npm test -- -t "authentication"
 
 # Run a specific test file
-npm test src/auth/middleware.test.ts
+npm test -- src/auth/middleware.test.ts
 
 # Run in watch mode
 npm run test:watch
@@ -389,7 +391,7 @@ How was this tested?
 
 ### 1. Discuss First
 
-For major features, open an **issue** or **discussion** first to:
+For major features, open an **issue** first to:
 - Validate the feature fits the project goals
 - Get feedback on implementation approach
 - Avoid duplicate work
@@ -471,7 +473,7 @@ Any other information, screenshots, etc.
 **Do not open public issues for security vulnerabilities.**
 
 Instead:
-1. Email security details to: [your-email@example.com]
+1. Contact the maintainer, William Law, privately through [willx.tech](https://willx.tech)
 2. Include detailed reproduction steps
 3. Allow time for a fix before public disclosure
 
@@ -479,7 +481,7 @@ Instead:
 
 ## Questions?
 
-- **General questions**: Open a [Discussion](https://github.com/SheerWill007/Agent-Sandbox/discussions)
+- **General questions**: Open an [Issue](https://github.com/SheerWill007/Agent-Sandbox/issues) with the `question` label
 - **Bug reports**: Open an [Issue](https://github.com/SheerWill007/Agent-Sandbox/issues)
 - **Feature requests**: Open an [Issue](https://github.com/SheerWill007/Agent-Sandbox/issues) with the `enhancement` label
 
@@ -487,7 +489,7 @@ Instead:
 
 ## License
 
-By contributing to Agent Sandbox, you agree that your contributions will be licensed under the [ISC License](LICENSE).
+By contributing to Agent Sandbox, you agree that your contributions will be licensed under the project's license, [AGPL-3.0-only](../LICENSE).
 
 ---
 

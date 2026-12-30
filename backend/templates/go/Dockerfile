@@ -14,5 +14,5 @@ RUN mkdir -p /etc/profile.d \
     && echo "GOPATH=/workspace/go" >> /etc/environment
 
 LABEL template.name="go" \
-      template.displayName="Go 1.23" \
+      template.displayName="Go 1.24" \
       template.tools="go,sh"

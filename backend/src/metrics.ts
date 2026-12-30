@@ -28,7 +28,7 @@ export const httpRequestsTotal = new Counter({
 export const vmCount = new Gauge({
   name: "active_vm_count",
   help: "Number of currently active VMs",
-  labelNames: ["function_id", "state"],
+  labelNames: ["state"],
   registers: [register],
 });
 

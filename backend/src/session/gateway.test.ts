@@ -112,6 +112,27 @@ describe("ensureSession", () => {
     expect(sameOwner.id).toBe("mock-vm");
   });
 
+  it("forgets a new session whose VM could not be created", async () => {
+    vi.mocked(createVm).mockRejectedValueOnce(new Error("no KVM"));
+    await expect(ensureSession("failing")).rejects.toThrow("no KVM");
+    expect(getSession("failing")).toBeUndefined();
+  });
+
+  it("uses the session's own template when a request does not name one", async () => {
+    createSession("py-session", "python");
+    await ensureSession("py-session");
+    expect(vi.mocked(createVm).mock.calls[0]![1]).toBe("python");
+  });
+
+  it("never returns the VM of a session that is being destroyed", async () => {
+    const { vm: oldVm } = prePopulateSession("closing");
+    const destroying = sessionModule.destroySession("closing");
+    const vm = await ensureSession("closing");
+    await destroying;
+    expect(vm.id).not.toBe(oldVm.id);
+    expect(getSession("closing")?.vm).toBe(vm);
+  });
+
   it("rejects second user attempting to hijack concurrent in-flight session creation", async () => {
     const p1 = ensureSession("racing-session", undefined, "user-1");
     const p2 = ensureSession("racing-session", undefined, "user-2");

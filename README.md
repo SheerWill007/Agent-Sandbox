@@ -10,6 +10,7 @@ Agent Sandbox gives each AI agent session its own Linux machine. Commands, packa
 
 - Website: https://agent-sandboxx.vercel.app
 - Documentation: [docs/RELEASE.md](docs/RELEASE.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Latest release: [v1.0.0](https://github.com/SheerWill007/Agent-Sandbox/releases/tag/v1.0.0)
 
 ## Contents
@@ -23,6 +24,7 @@ Agent Sandbox gives each AI agent session its own Linux machine. Commands, packa
 - [Security Model](#security-model)
 - [Performance](#performance)
 - [Development](#development)
+- [Deployment](#deployment)
 - [Repository Layout](#repository-layout)
 - [Contributing](#contributing)
 - [License](#license)
@@ -33,11 +35,11 @@ Agent Sandbox gives each AI agent session its own Linux machine. Commands, packa
 |---|---|
 | Isolation | Each session runs its own Linux kernel under KVM, confined by the Firecracker Jailer |
 | Startup | About 90 ms cold start; snapshot restore in under 4 ms (p95) |
-| Runtimes | Prebuilt Node.js, Python and Go templates; custom templates from any Dockerfile |
+| Runtimes | Prebuilt Node.js 22, Python 3.12 and Go 1.24 templates; custom templates from any Dockerfile |
 | Networking | Per-VM network namespace with DNS domain filtering, IP/port egress rules and optional bandwidth limits |
 | Interfaces | REST API, TypeScript SDK, and Model Context Protocol (MCP) server over stdio and SSE |
 | Access control | API keys with scopes (`exec`, `admin`, `metrics`) and per-key rate limits |
-| Lifecycle | Sessions expire after 30 minutes of inactivity; orphaned VMs are recovered at startup |
+| Lifecycle | Sessions expire after 30 minutes of inactivity (configurable); orphaned VMs are recovered at startup |
 | Observability | Prometheus metrics and structured JSON logging (Pino) |
 
 ## How It Works
@@ -52,7 +54,7 @@ Agent Sandbox gives each AI agent session its own Linux machine. Commands, packa
 | Component | Version |
 |---|---|
 | Operating system | Linux with KVM (`/dev/kvm` must be accessible) |
-| Node.js | 20.12 or later |
+| Node.js | 22.12 or later |
 | Firecracker and Jailer | 1.0 or later |
 | Docker | Required only to build environment templates |
 | Privileges | Root, for the Jailer, network namespaces and iptables |
@@ -86,7 +88,7 @@ Place an uncompressed, Firecracker-compatible guest kernel at `/var/lib/agent-sa
 **3. Build the server and templates**
 
 ```bash
-git clone --branch v1.0.0 https://github.com/SheerWill007/Agent-Sandbox.git
+git clone https://github.com/SheerWill007/Agent-Sandbox.git
 cd Agent-Sandbox/backend
 npm ci
 npm run build
@@ -103,7 +105,7 @@ sudo npm run keys -- create my-key
 sudo npm start
 ```
 
-The key is printed once and cannot be retrieved later. The server listens on port 3000 by default.
+Keys have the `exec` scope unless you pass `--scopes exec,admin,metrics`. The key is printed once and cannot be retrieved later. The server listens on port 3000 by default.
 
 ## Usage
 
@@ -126,6 +128,7 @@ curl -X POST http://localhost:3000/exec/my-session/execute \
 | `GET` | `/exec/:sessionId/read` | Read a file from the session workspace |
 | `GET` | `/exec/:sessionId/files` | List files in the session workspace |
 | `DELETE` | `/exec/:sessionId` | Destroy the session and its VM |
+| `GET` | `/exec/` | List your active sessions |
 | `GET` | `/health`, `/ready` | Liveness and readiness probes |
 | `GET` | `/metrics` | Prometheus metrics (requires the `metrics` scope) |
 
@@ -140,12 +143,12 @@ import { Sandbox } from "@agent-sandbox/sdk";
 
 const sandbox = new Sandbox({
   baseUrl: "http://localhost:3000",
-  headers: { Authorization: `Bearer ${process.env.SANDBOX_API_KEY}` },
+  apiKey: process.env.SANDBOX_API_KEY,
 });
 
 const session = sandbox.create({ template: "python" });
 const result = await session.runCode("print(2 + 2)");
-console.log(result.exitCode);
+console.log(result.output[0].data); // "4\n"
 
 await session.destroy();
 ```
@@ -154,7 +157,7 @@ await session.destroy();
 
 Agent Sandbox exposes its tools to MCP-compatible clients over two transports:
 
-- **stdio:** `npm run mcp` in the `backend` directory
+- **stdio:** run `node dist/mcp/stdio.js` in the `backend` directory after `npm run build`. It manages VMs itself, so it needs root; do not run it on the same host as the HTTP server
 - **SSE:** served by the main server under `/mcp` (requires the `exec` scope)
 
 See [docs/RELEASE.md](docs/RELEASE.md#mcp-integration) for the tool list and client configuration.
@@ -166,6 +169,8 @@ The server is configured through environment variables. [`backend/example.env`](
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `3000` | HTTP listen port |
+| `LOG_LEVEL` | `info` | Log verbosity |
+| `SESSION_TTL_MS` | `1800000` | Idle time before a session is destroyed |
 | `AUTH_ENABLED` | `true` | Require API keys |
 | `AUTH_KEYS_PATH` | `/var/lib/agent-sandbox/keys.json` | Key store location |
 | `VM_VCPU_COUNT` | `1` | vCPUs per VM |
@@ -215,15 +220,22 @@ npm run test:coverage  # Tests with coverage report
 sudo npm run test:e2e  # End-to-end VM tests (requires root, KVM and Firecracker)
 ```
 
-Continuous integration runs the backend and website test suites on every push and pull request.
+Continuous integration builds and tests the backend, SDK and website on every pull request and push to `main`. End-to-end VM tests need KVM and are not part of CI.
 
 To work on the website:
 
 ```bash
 cd NewFrontend
 npm ci
-npm run dev
+npm run dev    # Local server
+npm run check  # Type-check
+npm test       # Build, then verify links, assets and metadata
 ```
+
+## Deployment
+
+- **Server:** run it as a systemd service on a Linux host with KVM, behind a TLS-terminating reverse proxy. See the [deployment guide](docs/RELEASE.md#deployment-guide). It cannot run on serverless platforms, because it needs root and `/dev/kvm`.
+- **Website:** Vercel builds [`NewFrontend`](NewFrontend) as a static Astro site; [`vercel.json`](NewFrontend/vercel.json) sets the security headers.
 
 ## Repository Layout
 
@@ -252,9 +264,11 @@ Bugs and feature requests can be filed as [GitHub issues](https://github.com/She
 
 Agent Sandbox is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you run a modified version of this software as a network service, you must make the complete corresponding source code available to its users under the same license.
 
+Parts of this software were originally distributed under the ISC License. Their copyright notice is in [NOTICE](NOTICE) and must be kept in all copies.
+
 ## Author
 
-William Law (Vivek Jadhav)
+William Law
 [willx.tech](https://willx.tech) · [GitHub](https://github.com/SheerWill007)
 
 ## Acknowledgments

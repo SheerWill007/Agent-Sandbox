@@ -1,8 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import crypto from "crypto";
 import { z } from "zod";
 import { sendSessionMessage } from "../session/gateway.js";
-import { destroySession } from "../session/session.js";
-import { listTemplates } from "../vm/templates.js";
+import { createSession, destroySession } from "../session/session.js";
+import { SESSION_ID_REGEX } from "../session/session-id.js";
+import { listTemplates, resolveTemplateName } from "../vm/templates.js";
+
+const MAX_TIMEOUT_MS = 300_000;
+
+const sessionIdSchema = z
+  .string()
+  .regex(SESSION_ID_REGEX, "must be 1-128 alphanumeric characters, dashes, or underscores");
 
 export function createMcpServer(ownerId?: string): McpServer {
   const server = new McpServer({
@@ -12,7 +20,7 @@ export function createMcpServer(ownerId?: string): McpServer {
 
   server.tool(
     "create_session",
-    "Create a new session",
+    "Create a new session. Its VM starts on first use.",
     {
       template: z
         .string()
@@ -20,7 +28,9 @@ export function createMcpServer(ownerId?: string): McpServer {
         .describe("Environment template (e.g., node, python, go)"),
     },
     ({ template }) => {
+      if (template) resolveTemplateName(template); // throws if unknown
       const sessionId = crypto.randomUUID();
+      createSession(sessionId, template, ownerId);
 
       return {
         content: [
@@ -29,7 +39,7 @@ export function createMcpServer(ownerId?: string): McpServer {
             text: JSON.stringify({
               sessionId,
               template: template ?? "node",
-              status: "active",
+              status: "created",
             }),
           },
         ],
@@ -42,8 +52,7 @@ export function createMcpServer(ownerId?: string): McpServer {
     "Execute a command inside an isolated Firecracker microVM. " +
     "The workspace persists across calls within the same sessionId.",
     {
-      sessionId: z
-        .string()
+      sessionId: sessionIdSchema
         .describe("Session identifier for workspace persistence"),
       command: z.string().describe("Command to run: node, python3, bash, etc."),
       args: z.array(z.string()).optional().describe("Command arguments"),
@@ -53,8 +62,10 @@ export function createMcpServer(ownerId?: string): McpServer {
         .describe("Working directory relative to /workspace"),
       timeout: z
         .number()
+        .positive()
+        .max(MAX_TIMEOUT_MS)
         .optional()
-        .describe("Timeout in milliseconds (default 30000)"),
+        .describe("Timeout in milliseconds (default 30000, max 300000)"),
       template: z
         .string()
         .optional()
@@ -69,7 +80,8 @@ export function createMcpServer(ownerId?: string): McpServer {
         (chunk) => {
           parts.push(`[${chunk.stream}] ${chunk.data}`);
         },
-        60000,
+        // Must outlast the command's own timeout, or long commands are cut off.
+        Math.max(60000, (timeout ?? 0) + 10000),
         template,
         ownerId,
       );
@@ -99,26 +111,28 @@ export function createMcpServer(ownerId?: string): McpServer {
     },
   );
 
-
-
   server.tool(
     "write_file",
     "Write a file to the session workspace.",
     {
-      sessionId: z.string(),
+      sessionId: sessionIdSchema,
       path: z.string().describe("File path relative to /workspace"),
       content: z
         .string()
         .describe("File content (will be base64-encoded automatically)"),
+      template: z
+        .string()
+        .optional()
+        .describe("Environment template (used on first call for a session)"),
     },
-    async ({ sessionId, path, content }) => {
+    async ({ sessionId, path, content, template }) => {
       const encoded = Buffer.from(content).toString("base64");
       const result = await sendSessionMessage(
         sessionId,
         { type: "write_file", path, content: encoded },
         undefined,
         60000,
-        undefined,
+        template,
         ownerId,
       );
       return {
@@ -136,7 +150,7 @@ export function createMcpServer(ownerId?: string): McpServer {
     "read_file",
     "Read a file from the session workspace.",
     {
-      sessionId: z.string(),
+      sessionId: sessionIdSchema,
       path: z.string().describe("File path relative to /workspace"),
     },
     async ({ sessionId, path }) => {
@@ -162,7 +176,7 @@ export function createMcpServer(ownerId?: string): McpServer {
     "list_files",
     "List files in the session workspace.",
     {
-      sessionId: z.string(),
+      sessionId: sessionIdSchema,
       path: z
         .string()
         .optional()
@@ -207,7 +221,7 @@ export function createMcpServer(ownerId?: string): McpServer {
   server.tool(
     "reset_session",
     "Destroy a session and its VM. The workspace is lost.",
-    { sessionId: z.string() },
+    { sessionId: sessionIdSchema },
     async ({ sessionId }) => {
       try {
         const destroyed = ownerId ? await destroySession(sessionId, ownerId) : await destroySession(sessionId);
@@ -235,4 +249,3 @@ export function createMcpServer(ownerId?: string): McpServer {
 
   return server;
 }
-

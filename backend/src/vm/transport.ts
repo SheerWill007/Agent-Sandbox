@@ -15,8 +15,10 @@ export async function connectVsock(
 
     const tryConnect = () => {
       const socket = net.createConnection({ path });
+      let connected = false;
 
       socket.once("connect", () => {
+        connected = true;
         const durationSec = (performance.now() - start) / 1000;
         vsockConnectionTime.observe(durationSec);
         vmLogger.debug(
@@ -26,8 +28,14 @@ export async function connectVsock(
         resolve(socket);
       });
 
-      socket.once("error", () => {
+      // Stays attached for the socket's lifetime: an error while idle must only
+      // drop the connection, not crash the process or start a new connect loop.
+      socket.on("error", (err) => {
         socket.destroy();
+        if (connected) {
+          vmLogger.warn({ path, err }, "vsock connection lost");
+          return;
+        }
 
         if (Date.now() - connectStart > timeout) {
           vsockErrors.inc({ error_type: "timeout" });
@@ -90,4 +98,3 @@ export async function acquireVmLock(vmId: string): Promise<() => void> {
   vmLocks.set(vmId, lockPromise);
   return release!;
 }
-

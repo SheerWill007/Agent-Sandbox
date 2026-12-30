@@ -63,6 +63,26 @@ describe("Admin REST Routes (/admin/*)", () => {
       expect(res.body.error).toContain("name is required");
     });
 
+    it.each([
+      [{ name: "k", scopes: ["root"] }, "scopes"],
+      [{ name: "k", scopes: [] }, "scopes"],
+      [{ name: "k", scopes: "admin" }, "scopes"],
+      [{ name: "k", rateLimit: -1 }, "rateLimit"],
+      [{ name: "k", rateLimit: "10" }, "rateLimit"],
+      [{ name: "k", expiresAt: "2030-01-01" }, "expiresAt"],
+      [{ name: "k", expiresAt: 1 }, "expiresAt"],
+    ])("rejects invalid input %j", async (body, field) => {
+      const res = await supertest(app).post("/admin/keys").send(body);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain(field);
+      expect(createKey).not.toHaveBeenCalled();
+    });
+
+    it("rejects a request without a body with 400", async () => {
+      const res = await supertest(app).post("/admin/keys");
+      expect(res.status).toBe(400);
+    });
+
     it("creates an API key with defaults", async () => {
       vi.mocked(createKey).mockReturnValue({
         rawKey: "sk_test_secret1234567890",

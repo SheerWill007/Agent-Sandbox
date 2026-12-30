@@ -1,18 +1,23 @@
-import type { Server } from "http";
 import { getAllSessions, destroySession } from "./session/session.js";
 import { flushKeys } from "./auth/key-store.js";
 import { logger } from "./logger.js";
 
-let shutdownInProgress = false;
+/**
+ * Destroys all sessions on SIGTERM/SIGINT and exits. `stopAccepting` runs first
+ * so no new work arrives while VMs are drained. Returns the shutdown function so
+ * callers can trigger it for other reasons.
+ */
+export function installShutdownHandler(
+  stopAccepting?: () => void,
+): (reason: string) => Promise<void> {
+  let inProgress = false;
 
-export function installShutdownHandler(httpServer: Server): void {
-  const shutdown = async (signal: string) => {
-    if (shutdownInProgress) return;
-    shutdownInProgress = true;
+  const shutdown = async (reason: string) => {
+    if (inProgress) return;
+    inProgress = true;
 
-    logger.info({ signal }, "graceful shutdown initiated");
-
-    httpServer.close();
+    logger.info({ reason }, "graceful shutdown initiated");
+    stopAccepting?.();
 
     const timer = setTimeout(() => {
       logger.error("graceful shutdown timed out after 30s — forcing exit");
@@ -32,16 +37,13 @@ export function installShutdownHandler(httpServer: Server): void {
       logger.error({ failedCount: failed.length }, "some sessions failed to drain during shutdown");
     }
 
-    try {
-      flushKeys();
-    } catch (err) {
-      logger.warn({ err }, "failed to flush API keys during shutdown");
-    }
+    flushKeys();
 
     logger.info("graceful shutdown complete");
     process.exit(0);
   };
 
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  return shutdown;
 }

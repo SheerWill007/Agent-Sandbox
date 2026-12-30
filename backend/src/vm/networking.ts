@@ -114,25 +114,25 @@ async function runInNs(nsName: string, cmd: string, label: string): Promise<void
 async function setupEgressChain(info: VmNetworkInfo): Promise<void> {
   await runInNs(
     info.nsName,
-    `iptables -t nat -A POSTROUTING -s 192.168.241.0/29 -o ${info.vethNs} -j MASQUERADE`,
+    `iptables -w -t nat -A POSTROUTING -s 192.168.241.0/29 -o ${info.vethNs} -j MASQUERADE`,
     "namespace NAT masquerade",
   );
 
   await runInNs(
     info.nsName,
-    `iptables -A FORWARD -i ${info.vethNs} -o tap0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`,
+    `iptables -w -A FORWARD -i ${info.vethNs} -o tap0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`,
     "namespace forward veth->tap (established)",
   );
 
   await runInNs(
     info.nsName,
-    `iptables -N VM_EGRESS`,
+    `iptables -w -N VM_EGRESS`,
     "create IPv4 VM egress chain",
   );
 
   await runInNs(
     info.nsName,
-    `iptables -A FORWARD -i tap0 -o ${info.vethNs} -j VM_EGRESS`,
+    `iptables -w -A FORWARD -i tap0 -o ${info.vethNs} -j VM_EGRESS`,
     "forward tap->veth via IPv4 VM_EGRESS chain",
   );
 
@@ -140,7 +140,7 @@ async function setupEgressChain(info: VmNetworkInfo): Promise<void> {
   try {
     await runInNs(
       info.nsName,
-      "ip6tables -P INPUT DROP && ip6tables -P FORWARD DROP && ip6tables -P OUTPUT DROP",
+      "ip6tables -w -P INPUT DROP && ip6tables -w -P FORWARD DROP && ip6tables -w -P OUTPUT DROP",
       "drop IPv6 traffic in namespace",
     );
   } catch (err) {
@@ -217,32 +217,32 @@ async function setupDnsFiltering(info: VmNetworkInfo, dns: DnsPolicy): Promise<v
   await Promise.all([
     runInNs(
       info.nsName,
-      `iptables -t nat -A PREROUTING -i tap0 -p udp --dport 53 -j REDIRECT --to-ports 53`,
+      `iptables -w -t nat -A PREROUTING -i tap0 -p udp --dport 53 -j REDIRECT --to-ports 53`,
       "redirect guest DNS (UDP) to local dnsmasq filter",
     ),
     runInNs(
       info.nsName,
-      `iptables -t nat -A PREROUTING -i tap0 -p tcp --dport 53 -j REDIRECT --to-ports 53`,
+      `iptables -w -t nat -A PREROUTING -i tap0 -p tcp --dport 53 -j REDIRECT --to-ports 53`,
       "redirect guest DNS (TCP) to local dnsmasq filter",
     ),
     runInNs(
       info.nsName,
-      `iptables -A INPUT -i tap0 -p udp --dport 53 -j ACCEPT`,
+      `iptables -w -A INPUT -i tap0 -p udp --dport 53 -j ACCEPT`,
       "allow redirected DNS (UDP) to dnsmasq",
     ),
     runInNs(
       info.nsName,
-      `iptables -A INPUT -i tap0 -p tcp --dport 53 -j ACCEPT`,
+      `iptables -w -A INPUT -i tap0 -p tcp --dport 53 -j ACCEPT`,
       "allow redirected DNS (TCP) to dnsmasq",
     ),
     runInNs(
       info.nsName,
-      `iptables -A VM_EGRESS -p udp --dport 53 -j DROP`,
+      `iptables -w -A VM_EGRESS -p udp --dport 53 -j DROP`,
       "block direct DNS egress (UDP)",
     ),
     runInNs(
       info.nsName,
-      `iptables -A VM_EGRESS -p tcp --dport 53 -j DROP`,
+      `iptables -w -A VM_EGRESS -p tcp --dport 53 -j DROP`,
       "block direct DNS egress (TCP)",
     ),
   ]);
@@ -275,26 +275,20 @@ async function teardownDnsFiltering(info: VmNetworkInfo): Promise<void> {
   } catch { }
 }
 
-function buildIptablesRule(
+export function buildIptablesRules(
   rule: DestinationRule,
   target: "ACCEPT" | "DROP",
-): string {
-  let cmd = `iptables -A VM_EGRESS -d ${rule.cidr}`;
+): string[] {
+  const base = `iptables -w -A VM_EGRESS -d ${rule.cidr}`;
   const proto = rule.protocol ?? "all";
 
-  if (proto !== "all") {
-    cmd += ` -p ${proto}`;
+  if (!rule.port) {
+    return [proto === "all" ? `${base} -j ${target}` : `${base} -p ${proto} -j ${target}`];
   }
 
-  if (rule.port) {
-    if (!rule.protocol || rule.protocol === "all") {
-      cmd += ` -p tcp`;
-    }
-    cmd += ` --dport ${rule.port}`;
-  }
-
-  cmd += ` -j ${target}`;
-  return cmd;
+  // iptables matches ports per protocol, so "all" needs one rule for each.
+  const protocols = proto === "all" ? ["tcp", "udp"] : [proto];
+  return protocols.map((p) => `${base} -p ${p} --dport ${rule.port} -j ${target}`);
 }
 
 async function setupDestinationFiltering(
@@ -306,35 +300,38 @@ async function setupDestinationFiltering(
   ];
 
   for (const rule of metadataBlockRules) {
-    const cmd = buildIptablesRule(rule, "DROP");
-    await runInNs(info.nsName, cmd, "block cloud metadata");
+    for (const cmd of buildIptablesRules(rule, "DROP")) {
+      await runInNs(info.nsName, cmd, "block cloud metadata");
+    }
   }
 
 
   if (dest.mode === "deny") {
     for (const rule of dest.rules) {
-      const cmd = buildIptablesRule(rule, "DROP");
-      await runInNs(info.nsName, cmd, `deny ${rule.cidr}`);
+      for (const cmd of buildIptablesRules(rule, "DROP")) {
+        await runInNs(info.nsName, cmd, `deny ${rule.cidr}`);
+      }
     }
     await runInNs(
       info.nsName,
-      `iptables -A VM_EGRESS -j ACCEPT`,
+      `iptables -w -A VM_EGRESS -j ACCEPT`,
       "default accept other destinations",
     );
   } else if (dest.mode === "allow") {
     for (const rule of dest.rules) {
-      const cmd = buildIptablesRule(rule, "ACCEPT");
-      await runInNs(info.nsName, cmd, `allow ${rule.cidr}`);
+      for (const cmd of buildIptablesRules(rule, "ACCEPT")) {
+        await runInNs(info.nsName, cmd, `allow ${rule.cidr}`);
+      }
     }
     await runInNs(
       info.nsName,
-      `iptables -A VM_EGRESS -j DROP`,
+      `iptables -w -A VM_EGRESS -j DROP`,
       "default deny all unlisted destinations",
     );
   } else {
     await runInNs(
       info.nsName,
-      `iptables -A VM_EGRESS -j ACCEPT`,
+      `iptables -w -A VM_EGRESS -j ACCEPT`,
       "default accept all destinations",
     );
   }
@@ -577,10 +574,52 @@ export function cleanupStaleNetworkResources(targetNamespaces?: Set<string>): vo
   }
 }
 
-export function ensureHostNetworkSetup(): void {
+const VM_SUBNET = "10.0.0.0/16";
+
+/** FORWARD rules in evaluation order: isolation must come before the accepts. */
+const FORWARD_RULES = [
+  `-s ${VM_SUBNET} -d 169.254.169.254/32 -j DROP`,
+  `-s ${VM_SUBNET} -d ${VM_SUBNET} -j DROP`,
+  `-d ${VM_SUBNET} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`,
+  `-s ${VM_SUBNET} -j ACCEPT`,
+];
+
+const INPUT_RULES = [`-s ${VM_SUBNET} -j DROP`];
+
+/**
+ * Puts `rules` at the top of `chain` in the given order. Runs synchronously:
+ * the order decides whether VMs are isolated from each other, so inserts must
+ * not race.
+ */
+function ensureLeadingRules(chain: string, rules: string[]): void {
+  const listed = execSync(`iptables -w -S ${chain}`, { encoding: "utf-8" })
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("-A "));
+  if (rules.every((rule, i) => listed[i] === `-A ${chain} ${rule}`)) return;
+
+  // Insert from last to first so the first rule ends up on top, then drop the
+  // older copies, which now sit below the new ones.
+  for (const rule of [...rules].reverse()) {
+    execSync(`iptables -w -I ${chain} ${rule}`, { stdio: "pipe" });
+  }
+  for (let i = listed.length - 1; i >= 0; i--) {
+    if (rules.some((rule) => listed[i] === `-A ${chain} ${rule}`)) {
+      execSync(`iptables -w -D ${chain} ${rules.length + i + 1}`, { stdio: "pipe" });
+    }
+  }
+  vmLogger.info({ chain, count: rules.length }, "host firewall rules installed");
+}
+
+export function ensureHostNetworkSetup({ removeStale = true } = {}): void {
   vmLogger.info("verifying host network prerequisites");
 
-  cleanupStaleNetworkResources();
+  if (removeStale) cleanupStaleNetworkResources();
+
+  // Isolation rules first, so a later failure cannot leave VMs unisolated.
+  ensureLeadingRules("FORWARD", FORWARD_RULES);
+  ensureLeadingRules("INPUT", INPUT_RULES);
+
   const fwd = execSync("sysctl -n net.ipv4.ip_forward", { encoding: "utf-8" }).trim();
   if (fwd !== "1") {
     throw new Error(
@@ -589,67 +628,18 @@ export function ensureHostNetworkSetup(): void {
   }
 
   const routeOut = execSync("ip route get 8.8.8.8", { encoding: "utf-8" });
-  const match = routeOut.match(/dev\s+(\S+)/);
-  if (!match) {
+  const iface = routeOut.match(/dev\s+(\S+)/)?.[1];
+  if (!iface) {
     throw new Error("Could not detect internet-facing interface");
   }
-  const iface = match[1];
+
+  const nat = execSync("iptables -w -t nat -S POSTROUTING", { encoding: "utf-8" });
+  if (!nat.includes(`-s ${VM_SUBNET}`)) {
+    execSync(
+      `iptables -w -t nat -A POSTROUTING -s ${VM_SUBNET} -o ${iface} -j MASQUERADE`,
+      { stdio: "pipe" },
+    );
+  }
 
   vmLogger.info({ internetInterface: iface }, "host network prerequisites OK");
-
-  try {
-    const existing = execSync("iptables -t nat -S POSTROUTING", {
-      encoding: "utf-8",
-    });
-    if (!existing.includes("-s 10.0.0.0/16")) {
-      run(
-        `iptables -t nat -A POSTROUTING -s 10.0.0.0/16 -o ${iface} -j MASQUERADE`,
-        "add host NAT for VM veth subnets",
-      );
-    }
-  } catch (err) {
-    vmLogger.warn({ err }, "could not verify/add host NAT rule");
-  }
-
-  try {
-    const existing = execSync("iptables -S FORWARD", { encoding: "utf-8" });
-    if (!existing.includes("-s 10.0.0.0/16 -j ACCEPT")) {
-      run(
-        `iptables -I FORWARD -s 10.0.0.0/16 -j ACCEPT`,
-        "add host FORWARD for VM subnets (outbound)",
-      );
-    }
-    if (!existing.includes("-d 10.0.0.0/16")) {
-      run(
-        `iptables -I FORWARD -d 10.0.0.0/16 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`,
-        "add host FORWARD for VM subnets (return)",
-      );
-    }
-    if (!existing.includes("-s 10.0.0.0/16 -d 10.0.0.0/16 -j DROP")) {
-      run(
-        `iptables -I FORWARD -s 10.0.0.0/16 -d 10.0.0.0/16 -j DROP`,
-        "isolate VMs from each other (host-level inter-VM drop)",
-      );
-    }
-    if (!existing.includes("169.254.169.254")) {
-      run(
-        `iptables -I FORWARD -s 10.0.0.0/16 -d 169.254.169.254/32 -j DROP`,
-        "block cloud metadata from VMs (host-level)",
-      );
-    }
-  } catch (err) {
-    vmLogger.warn({ err }, "could not verify/add host FORWARD rules");
-  }
-
-  try {
-    const existingInput = execSync("iptables -S INPUT", { encoding: "utf-8" });
-    if (!existingInput.includes("-s 10.0.0.0/16 -j DROP")) {
-      run(
-        `iptables -I INPUT -s 10.0.0.0/16 -j DROP`,
-        "block VMs from accessing host services (host-level INPUT)",
-      );
-    }
-  } catch (err) {
-    vmLogger.warn({ err }, "could not verify/add host INPUT drop rule");
-  }
 }

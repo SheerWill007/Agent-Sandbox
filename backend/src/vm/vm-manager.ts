@@ -48,11 +48,16 @@ export async function createVm(
   templateName?: string,
   resources: VmResourceConfig = loadResourceConfig(),
   egressPolicy: EgressPolicy = loadEgressPolicy(),
-
 ): Promise<Vm> {
   const instanceId = crypto.randomBytes(4).toString("hex");
-  const resolveName = resolveTemplateName(templateName)
-  const template = getTemplate(resolveName)!
+  const resolveName = resolveTemplateName(templateName);
+  const template = getTemplate(resolveName);
+  if (!template) {
+    throw Object.assign(
+      new Error(`Template "${resolveName}" is not installed on this server`),
+      { statusCode: 503 },
+    );
+  }
 
   const mergedResources = {
     ...resources,
@@ -73,13 +78,16 @@ export async function createVm(
     { sessionId, instanceId, templateName, resources, egressPolicy },
     "creating new VM instance",
   );
-  vmCount.inc({ function_id: sessionId, state: "creating" });
+  vmCount.inc({ state: "creating" });
 
   try {
     networkInfo = await setupVmNetwork(instanceId, egressPolicy);
 
     jail = prepareJail(instanceId, template);
     fc = spawn(JAILER_BIN, jailerArgs(instanceId, networkInfo.nsPath, mergedResources));
+    // Drain guest console output; a full pipe would block the VMM.
+    fc.stdout.resume();
+    fc.stderr.resume();
     fc.on("error", (err) => {
       vmLogger.error({ instanceId, err }, "jailer process error");
     });
@@ -114,8 +122,8 @@ export async function createVm(
     vmCreationTime.observe(durationSec);
     vmCreationTotal.inc({ status: "success" });
     vmTemplateUsage.inc({ template: resolveName });
-    vmCount.dec({ function_id: sessionId, state: "creating" });
-    vmCount.inc({ function_id: sessionId, state: "ready" });
+    vmCount.dec({ state: "creating" });
+    vmCount.inc({ state: "ready" });
 
     vmLogger.info(
       {
@@ -152,7 +160,7 @@ export async function createVm(
     const durationSec = (performance.now() - start) / 1000;
     vmCreationTime.observe(durationSec);
     vmCreationTotal.inc({ status: "error" });
-    vmCount.dec({ function_id: sessionId, state: "creating" });
+    vmCount.dec({ state: "creating" });
 
     vmLogger.error(
       { sessionId, instanceId, err, durationMs: durationSec * 1000 },

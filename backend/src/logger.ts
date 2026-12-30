@@ -2,8 +2,14 @@ import { pino } from "pino";
 import type { Options } from "pino-http";
 import type { LoggerOptions } from "pino";
 
+// Only the long-running entry points log by default; the CLI, benchmarks and
+// tests stay quiet unless LOG_LEVEL is set.
+const entryPoint = process.argv[1] ?? "";
+const isStdioMcp = /[\\/]mcp[\\/]stdio\.js$/.test(entryPoint);
+const isServer = isStdioMcp || /[\\/]server\.js$/.test(entryPoint);
+
 const baseOptions: LoggerOptions = {
-  level: process.env.LOG_LEVEL || "silent",
+  level: process.env.LOG_LEVEL || (isServer ? "info" : "silent"),
   redact: {
     paths: [
       "req.headers.authorization",
@@ -24,7 +30,8 @@ const baseOptions: LoggerOptions = {
   timestamp: pino.stdTimeFunctions.isoTime,
 };
 
-export const logger = pino(baseOptions);
+// The stdio MCP transport owns stdout, so its logs must go to stderr.
+export const logger = pino(baseOptions, pino.destination(isStdioMcp ? 2 : 1));
 
 export const vmLogger = logger.child({ module: "vm" });
 export const sessionLogger = logger.child({ module: "session" });
