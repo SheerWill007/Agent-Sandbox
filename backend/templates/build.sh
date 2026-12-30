@@ -3,9 +3,20 @@ set -euo pipefail
 
 TEMPLATE=${1:-node}
 ARTIFACTS_DIR=${FIRECRACKER_ARTIFACTS_DIR:-/var/lib/agent-sandbox/artifacts}
+JAIL_BASE=${FIRECRACKER_JAIL_BASE:-/var/lib/agent-sandbox/jailer}
 TEMPLATE_DIR="${ARTIFACTS_DIR}/templates/${TEMPLATE}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+if [[ ! "${TEMPLATE}" =~ ^[A-Za-z0-9_-]+$ ]] || [[ ! -f "${SCRIPT_DIR}/${TEMPLATE}/Dockerfile" ]]; then
+  echo "Unknown template '${TEMPLATE}': ${SCRIPT_DIR}/<name>/Dockerfile must exist" >&2
+  exit 1
+fi
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "This script must run as root (it mounts images and creates network namespaces)" >&2
+  exit 1
+fi
 
 echo "=== Building template: ${TEMPLATE} ==="
 
@@ -20,7 +31,7 @@ docker build --no-cache -t "agent-sandbox-${TEMPLATE}" \
   "${PROJECT_ROOT}"
 
 echo "[3/4] Exporting rootfs.ext4..."
-ROOTFS_SIZE=${ROOTFS_SIZE:-1024} 
+ROOTFS_SIZE=${ROOTFS_SIZE:-1024}
 ROOTFS_PATH="/tmp/rootfs-${TEMPLATE}.ext4"
 
 if mountpoint -q /tmp/mnt-* 2>/dev/null || grep -q "${ROOTFS_PATH}" /proc/mounts 2>/dev/null; then
@@ -57,8 +68,13 @@ rm "${ROOTFS_PATH}"
 
 cd "${PROJECT_ROOT}"
 npx tsc -b
-sudo rm -rf "/var/lib/agent-sandbox/jailer/firecracker/snap-${TEMPLATE}"
-sudo node dist/create_snapshot.js "${TEMPLATE}" "${TEMPLATE_DIR}/rootfs.ext4"
+label() {
+  docker inspect -f "{{index .Config.Labels \"template.$1\"}}" "agent-sandbox-${TEMPLATE}"
+}
+rm -rf "${JAIL_BASE}/firecracker/snap-${TEMPLATE}"
+TEMPLATE_DISPLAY_NAME="$(label displayName)" \
+  TEMPLATE_TOOLS="$(label tools)" \
+  node dist/create_snapshot.js "${TEMPLATE}" "${TEMPLATE_DIR}/rootfs.ext4"
 
 echo "=== Template '${TEMPLATE}' ready at ${TEMPLATE_DIR} ==="
 ls -lh "${TEMPLATE_DIR}"

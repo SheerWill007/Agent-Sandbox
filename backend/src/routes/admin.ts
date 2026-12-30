@@ -5,46 +5,57 @@ import {
   revokeKey,
   deleteKey,
   rotateKey,
-  type Scope,
+  type ApiKeyRecord,
 } from "../auth/key-store.js";
+import { SCOPES, isScopeList } from "../auth/scopes.js";
 
 export const adminRouter = Router();
+
+function toPublicRecord(record: ApiKeyRecord) {
+  return {
+    id: record.id,
+    name: record.name,
+    keyPrefix: record.keyPrefix,
+    scopes: record.scopes,
+    rateLimit: record.rateLimit,
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    enabled: record.enabled,
+  };
+}
 
 adminRouter.get("/keys", (_req, res) => {
   res.json({ keys: listKeys() });
 });
 
 adminRouter.post("/keys", (req, res) => {
-  const { name, scopes, rateLimit, expiresAt } = req.body;
+  const { name, scopes = ["exec"], rateLimit = 0, expiresAt } = req.body ?? {};
+
   if (!name || typeof name !== "string") {
     res.status(400).json({ error: "name is required" });
     return;
   }
+  if (!isScopeList(scopes)) {
+    res.status(400).json({ error: `scopes must be a non-empty array of: ${SCOPES.join(", ")}` });
+    return;
+  }
+  // Reject bad limits instead of defaulting: the defaults mean "unlimited" and "never expires".
+  if (!Number.isInteger(rateLimit) || rateLimit < 0) {
+    res.status(400).json({ error: "rateLimit must be a non-negative integer (0 = unlimited)" });
+    return;
+  }
+  if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) {
+    res.status(400).json({ error: "expiresAt must be a future timestamp in milliseconds" });
+    return;
+  }
 
-  const validScopes: Scope[] = Array.isArray(scopes) ? scopes : ["exec"];
-  const limit = typeof rateLimit === "number" ? rateLimit : 0;
-  const expiry = typeof expiresAt === "number" ? expiresAt : undefined;
-
-  const result = createKey(name, validScopes, limit, expiry);
-  res.status(201).json({
-    key: result.rawKey,
-    record: {
-      id: result.record.id,
-      name: result.record.name,
-      keyPrefix: result.record.keyPrefix,
-      scopes: result.record.scopes,
-      rateLimit: result.record.rateLimit,
-      createdAt: result.record.createdAt,
-      expiresAt: result.record.expiresAt,
-      enabled: result.record.enabled,
-    },
-  });
+  const { rawKey, record } = createKey(name, scopes, rateLimit, expiresAt);
+  res.status(201).json({ key: rawKey, record: toPublicRecord(record) });
 });
 
 adminRouter.post("/keys/:id/revoke", (req, res) => {
   const { id } = req.params;
-  const revoked = revokeKey(id);
-  if (!revoked) {
+  if (!revokeKey(id)) {
     res.status(404).json({ error: "Key not found" });
     return;
   }
@@ -52,31 +63,17 @@ adminRouter.post("/keys/:id/revoke", (req, res) => {
 });
 
 adminRouter.post("/keys/:id/rotate", (req, res) => {
-  const { id } = req.params;
-  const result = rotateKey(id);
+  const result = rotateKey(req.params.id);
   if (!result) {
     res.status(404).json({ error: "Key not found" });
     return;
   }
-  res.json({
-    key: result.rawKey,
-    record: {
-      id: result.record.id,
-      name: result.record.name,
-      keyPrefix: result.record.keyPrefix,
-      scopes: result.record.scopes,
-      rateLimit: result.record.rateLimit,
-      createdAt: result.record.createdAt,
-      expiresAt: result.record.expiresAt,
-      enabled: result.record.enabled,
-    },
-  });
+  res.json({ key: result.rawKey, record: toPublicRecord(result.record) });
 });
 
 adminRouter.delete("/keys/:id", (req, res) => {
   const { id } = req.params;
-  const deleted = deleteKey(id);
-  if (!deleted) {
+  if (!deleteKey(id)) {
     res.status(404).json({ error: "Key not found" });
     return;
   }

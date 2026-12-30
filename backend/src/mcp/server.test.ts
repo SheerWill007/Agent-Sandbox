@@ -16,7 +16,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./server.js";
 import { sendSessionMessage } from "../session/gateway.js";
-import { destroySession } from "../session/session.js";
+import * as templates from "../vm/templates.js";
+import { createSession, destroySession } from "../session/session.js";
 
 async function createTestClient() {
   const server = createMcpServer();
@@ -106,7 +107,40 @@ describe("MCP Server Tools", () => {
     });
   });
 
+  describe("create_session", () => {
+    it("registers the session so later calls use its template", async () => {
+      vi.spyOn(templates, "resolveTemplateName").mockReturnValue("python");
+      const result = await client.callTool({
+        name: "create_session",
+        arguments: { template: "python" },
+      });
+      const { sessionId } = JSON.parse(textOf(result));
+      expect(createSession).toHaveBeenCalledWith(sessionId, "python", undefined);
+      vi.restoreAllMocks();
+    });
+
+    it("reports an unknown template", async () => {
+      const result = await client.callTool({
+        name: "create_session",
+        arguments: { template: "cobol" },
+      });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("Unknown template");
+    });
+  });
+
   describe("execute", () => {
+    it("lets the gateway wait longer than the command's own timeout", async () => {
+      vi.mocked(sendSessionMessage).mockImplementation(
+        mockSendSession({ type: "response", data: { exitCode: 0 } }),
+      );
+      await client.callTool({
+        name: "execute",
+        arguments: { sessionId: "s1", command: "npm", timeout: 120_000 },
+      });
+      expect(vi.mocked(sendSessionMessage).mock.calls[0]![3]).toBeGreaterThan(120_000);
+    });
+
     it("calls sendSessionMessage with correct payload and returns formatted output", async () => {
       vi.mocked(sendSessionMessage).mockImplementation(
         mockSendSession(

@@ -10,6 +10,8 @@ import {
   listKeys,
   rotateKey,
   clearKeysStore,
+  touchKey,
+  flushKeys,
 } from "./key-store.js";
 
 describe("KeyStore", () => {
@@ -76,6 +78,46 @@ describe("KeyStore", () => {
     expect(rotated).not.toBeNull();
     expect(verifyKey(oldRawKey)).toBeNull();
     expect(verifyKey(rotated!.rawKey)).not.toBeNull();
+  });
+
+  it("keeps keys on disk when a process that never read them shuts down", () => {
+    const { rawKey } = createKey("test-key");
+    clearKeysStore();
+    flushKeys();
+    clearKeysStore();
+    expect(verifyKey(rawKey)).not.toBeNull();
+  });
+
+  it("honours changes another process made to the key file", () => {
+    const { record, rawKey } = createKey("server-key");
+    expect(verifyKey(rawKey)).not.toBeNull();
+
+    // Simulates the CLI revoking the key while the server has it cached.
+    const onDisk = JSON.parse(fs.readFileSync(keysPath, "utf-8"));
+    onDisk[0].enabled = false;
+    fs.writeFileSync(keysPath + ".cli", JSON.stringify(onDisk));
+    fs.renameSync(keysPath + ".cli", keysPath);
+
+    expect(verifyKey(rawKey)).toBeNull();
+
+    // A deferred usage update must not bring the old state back.
+    touchKey(record.id);
+    flushKeys();
+    clearKeysStore();
+    expect(verifyKey(rawKey)).toBeNull();
+  });
+
+  it("refuses to overwrite a corrupt key file", () => {
+    fs.writeFileSync(keysPath, "{ truncated");
+    expect(() => createKey("new-key")).toThrow();
+    expect(fs.readFileSync(keysPath, "utf-8")).toBe("{ truncated");
+  });
+
+  it("reports an error when a key cannot be saved", () => {
+    process.env.AUTH_KEYS_PATH = path.join(keysPath, "nested", "keys.json");
+    fs.writeFileSync(keysPath, "[]");
+    expect(() => createKey("unsaved")).toThrow();
+    expect(listKeys()).toHaveLength(0);
   });
 
   it("redacts keyHash in listKeys", () => {

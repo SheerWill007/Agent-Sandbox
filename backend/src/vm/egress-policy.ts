@@ -1,3 +1,5 @@
+import { isIPv4 } from "net";
+
 export interface DnsPolicy {
   mode: "allow" | "deny" | "none";
   domains: string[];
@@ -27,10 +29,26 @@ export interface EgressPolicy {
   bandwidth: BandwidthPolicy;
 }
 
+type PolicyMode = "allow" | "deny" | "none";
+
+// A typo must not silently turn filtering off, so unknown modes are an error.
+function parseMode(name: string): PolicyMode {
+  const value = process.env[name]?.trim() || "none";
+  if (value !== "allow" && value !== "deny" && value !== "none") {
+    throw new Error(`Invalid ${name} "${value}": expected allow, deny or none`);
+  }
+  return value;
+}
+
+function isIpv4Cidr(cidr: string): boolean {
+  const [address = "", prefix, ...rest] = cidr.split("/");
+  if (!isIPv4(address) || rest.length > 0) return false;
+  return prefix === undefined || (/^\d{1,2}$/.test(prefix) && Number(prefix) <= 32);
+}
+
 export function parseDestinationRules(raw: string): DestinationRule[] {
   if (!raw.trim()) return [];
-  return raw.split(",").map(entry => {
-    const trimmed = entry.trim();
+  return raw.split(",").map(e => e.trim()).filter(Boolean).map(trimmed => {
     let proto: "tcp" | "udp" | "all" | undefined;
     let rest = trimmed;
 
@@ -56,6 +74,12 @@ export function parseDestinationRules(raw: string): DestinationRule[] {
       cidr = rest.trim();
     }
 
+    if (!isIpv4Cidr(cidr) || (port !== undefined && !/^\d{1,5}(:\d{1,5})?$/.test(port))) {
+      throw new Error(
+        `Invalid VM_DEST_RULES entry "${trimmed}": expected IPv4[/prefix][:port[:port]][/tcp|/udp|/all]`,
+      );
+    }
+
     return {
       cidr,
       ...(port ? { port } : {}),
@@ -64,14 +88,10 @@ export function parseDestinationRules(raw: string): DestinationRule[] {
   });
 }
 
-
 export function loadEgressPolicy(): EgressPolicy {
-  const dnsMode = (process.env.VM_DNS_MODE as "allow" | "deny" | "none") ?? "none";
-  const destMode = (process.env.VM_DEST_MODE as "allow" | "deny" | "none") ?? "none";
-
   return {
     dns: {
-      mode: ["allow", "deny", "none"].includes(dnsMode) ? dnsMode : "none",
+      mode: parseMode("VM_DNS_MODE"),
       domains: process.env.VM_DNS_DOMAINS
         ? process.env.VM_DNS_DOMAINS.split(",").map(d => d.trim()).filter(Boolean)
         : [],
@@ -80,7 +100,7 @@ export function loadEgressPolicy(): EgressPolicy {
         : ["8.8.8.8", "1.1.1.1"],
     },
     destination: {
-      mode: ["allow", "deny", "none"].includes(destMode) ? destMode : "none",
+      mode: parseMode("VM_DEST_MODE"),
       rules: process.env.VM_DEST_RULES
         ? parseDestinationRules(process.env.VM_DEST_RULES)
         : [],

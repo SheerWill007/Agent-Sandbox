@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+  JAIL_BASE_DIR,
   JAILER_BIN,
   jailerArgs,
   ARTIFACTS_DIR,
@@ -194,11 +195,14 @@ async function main() {
 
   const manifest = {
     name: templateName,
-    displayName: templateName.charAt(0).toUpperCase() + templateName.slice(1),
+    // build.sh passes these from the template image's labels.
+    displayName:
+      process.env.TEMPLATE_DISPLAY_NAME ||
+      templateName.charAt(0).toUpperCase() + templateName.slice(1),
     version: "1.0.0",
     description: `${templateName} environment template`,
-    tools: [templateName, "sh"],
-    baseImage: "alpine:3.20",
+    tools: process.env.TEMPLATE_TOOLS?.split(",").filter(Boolean) ?? [templateName, "sh"],
+    baseImage: "alpine:3.22",
     createdAt: new Date().toISOString(),
   };
   fs.writeFileSync(
@@ -231,7 +235,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Snapshot creation failed:", err);
     try {
       const templateName = process.argv[2] || "node";
-      const fcLogPath = `/var/lib/agent-sandbox/jailer/firecracker/snap-${templateName}/root/firecracker.log`;
+      const fcLogPath = path.join(JAIL_BASE_DIR, "firecracker", `snap-${templateName}`, "root", "firecracker.log");
       if (fs.existsSync(fcLogPath)) {
         console.error("\n=== Firecracker Internal Log ===");
         console.error(fs.readFileSync(fcLogPath, "utf-8"));

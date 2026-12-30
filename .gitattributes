@@ -1,0 +1,9 @@
+* text=auto
+
+# Shell scripts, Dockerfiles and guest files run on Linux even when built from
+# a Windows checkout; CRLF would break them.
+*.sh text eol=lf
+Dockerfile text eol=lf
+backend/minimal-rootfs/** text eol=lf
+*.woff2 binary
+*.png binary

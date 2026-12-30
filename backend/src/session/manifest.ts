@@ -53,6 +53,8 @@ export function saveManifest(): void {
 
 export function addEntry(entry: ManifestEntry): void {
   if (!loaded) loadManifest();
+  // A session whose VM was replaced keeps a single, current entry.
+  entries = entries.filter((e) => e.sessionId !== entry.sessionId);
   entries.push(entry);
   saveManifest();
 }

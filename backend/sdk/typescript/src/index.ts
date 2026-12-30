@@ -7,6 +7,7 @@ export {
   type ExecResult,
   type OutputChunk,
   type StreamChunk,
+  type WriteOptions,
   type WriteResult,
   type ReadResult,
   type FileEntry,

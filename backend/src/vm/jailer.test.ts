@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import fs from "fs";
+import path from "path";
 
 vi.mock("fs", () => ({
   default: {
@@ -48,28 +49,28 @@ describe("jailer", () => {
     expect(fs.linkSync).toHaveBeenNthCalledWith(
       1,
       mockTemplate.snapshotPath,
-      expect.stringContaining("artifacts/snapshot"),
+      expect.stringContaining(path.normalize("artifacts/snapshot")),
     );
 
     expect(fs.linkSync).toHaveBeenNthCalledWith(
       2,
       mockTemplate.memoryPath,
-      expect.stringContaining("artifacts/memory"),
+      expect.stringContaining(path.normalize("artifacts/memory")),
     );
 
     expect(fs.linkSync).toHaveBeenNthCalledWith(
       3,
       mockTemplate.rootfsPath,
-      expect.stringContaining("root/rootfs.ext4"),
+      expect.stringContaining(path.normalize("root/rootfs.ext4")),
     );
 
     expect(fs.linkSync).toHaveBeenNthCalledWith(
       4,
       expect.stringContaining("vmlinux"),
-      expect.stringContaining("root/vmlinux"),
+      expect.stringContaining(path.normalize("root/vmlinux")),
     );
     expect(jail.snapshotPath).toBe("/artifacts/snapshot");
-    expect(jail.vsockSocket).toContain("abc123/root/run/vsock.socket");
+    expect(jail.vsockSocket).toContain(path.normalize("abc123/root/run/vsock.socket"));
   });
 
   it("rejects unsafe jail IDs and deletion paths", () => {

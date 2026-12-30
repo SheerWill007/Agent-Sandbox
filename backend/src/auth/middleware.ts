@@ -52,6 +52,7 @@ export function authMiddleware(...requiredScopes: Scope[]) {
     if (!checkRateLimit(resolved.id, resolved.rateLimit)) {
       authRequestsTotal.inc({ result: "rate_limited" });
       authRateLimitHits.inc({ key_id: resolved.id });
+      res.setHeader("Retry-After", "60");
       res.status(429).json({
         error: "Rate limit exceeded",
         retryAfter: 60,

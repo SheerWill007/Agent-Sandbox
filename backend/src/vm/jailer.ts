@@ -63,11 +63,6 @@ function instanceDir(vmId: string): string {
   return path.join(JAIL_BASE_DIR, "firecracker", vmId);
 }
 
-function artifactPath(prefix: "snapshot" | "mem", snapshotId: string): string {
-  assertSafeName(snapshotId, "snapshot ID");
-  return path.join(ARTIFACTS_DIR, `${prefix}-${snapshotId}`);
-}
-
 export function prepareJail(
   vmId: string,
   template: ResolvedTemplate,

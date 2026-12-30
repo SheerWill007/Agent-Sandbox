@@ -46,9 +46,11 @@ const handlers = {
 
 const server = net.createServer((socket) => {
   let buffer = "";
+  // Decode as a stream so multi-byte characters split across chunks survive.
+  socket.setEncoding("utf8");
 
-  socket.on("data", async (chunk) => {
-    buffer += chunk.toString();
+  socket.on("data", (chunk) => {
+    buffer += chunk;
 
     let index;
     while ((index = buffer.indexOf("\n")) >= 0) {
@@ -107,13 +109,16 @@ function handleExecute(socket, msg) {
   activeProcesses.set(id, proc);
   const startTime = Date.now();
 
+  proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
+
   proc.stdout.on("data", (chunk) => {
     socket.write(
       JSON.stringify({
         type: "stream",
         id,
         stream: "stdout",
-        data: chunk.toString(),
+        data: chunk,
       }) + "\n",
     );
   });
@@ -124,7 +129,7 @@ function handleExecute(socket, msg) {
         type: "stream",
         id,
         stream: "stderr",
-        data: chunk.toString(),
+        data: chunk,
       }) + "\n",
     );
   });
@@ -132,7 +137,7 @@ function handleExecute(socket, msg) {
   const timer = setTimeout(() => {
     killProcessTree(proc, "SIGTERM");
     setTimeout(() => {
-      if (!proc.killed) killProcessTree(proc, "SIGKILL");
+      if (activeProcesses.has(id)) killProcessTree(proc, "SIGKILL");
     }, 5000);
   }, timeout);
 
@@ -161,7 +166,7 @@ function handleExecute(socket, msg) {
 }
 
 function handleWriteFile(socket, msg) {
-  const { id, path: filePath, content } = msg;
+  const { id, path: filePath, content, mode } = msg;
 
   const absPath = path.resolve(WORKSPACE, filePath);
   if (!isInsideWorkspace(absPath)) {
@@ -173,6 +178,7 @@ function handleWriteFile(socket, msg) {
 
     const decoded = Buffer.from(content, "base64");
     fs.writeFileSync(absPath, decoded);
+    if (Number.isInteger(mode)) fs.chmodSync(absPath, mode);
     const bytesWritten = decoded.length;
 
     socket.write(
@@ -246,7 +252,8 @@ function listDir(dir, root, recursive, result) {
       result.push({ path: relPath, type: "dir", size: 0 });
       if (recursive) listDir(fullPath, root, recursive, result);
     } else {
-      const stat = fs.statSync(fullPath);
+      // lstat: a dangling symlink must not fail the whole listing.
+      const stat = fs.lstatSync(fullPath);
       result.push({ path: relPath, type: "file", size: stat.size });
     }
   }
@@ -262,7 +269,7 @@ function handleCancel(socket, msg) {
 
   killProcessTree(proc, "SIGTERM");
   setTimeout(() => {
-    if (!proc.killed) killProcessTree(proc, "SIGKILL");
+    if (activeProcesses.has(id)) killProcessTree(proc, "SIGKILL");
   }, 5000);
 }
 

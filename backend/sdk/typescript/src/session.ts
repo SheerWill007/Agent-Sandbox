@@ -3,10 +3,9 @@ import type {
   ExecResult,
   WriteResult,
   ReadResult,
-  FileEntry,
   ListFilesResult,
   StreamChunk,
-  SandboxClientOptions,
+  WriteOptions,
 } from "./types.js";
 import { SandboxError } from "./types.js";
 
@@ -21,6 +20,10 @@ export class Session {
     private readonly _fetch: typeof globalThis.fetch,
   ) { }
 
+  private get _path(): string {
+    return encodeURIComponent(this.id);
+  }
+
   async exec(command: string, opts: ExecOptions = {}): Promise<ExecResult> {
     const body = {
       command,
@@ -31,7 +34,7 @@ export class Session {
       template: this._template,
     };
 
-    const res = await this._request("POST", `/${this.id}/execute`, body);
+    const res = await this._request("POST", `/${this._path}/execute`, body);
     return res as ExecResult;
   }
 
@@ -48,7 +51,7 @@ export class Session {
       template: this._template,
     };
 
-    const url = `${this._baseUrl}/exec/${this.id}/execute?format=ndjson`;
+    const url = `${this._baseUrl}/exec/${this._path}/execute?format=ndjson`;
     const res = await this._fetch(url, {
       method: "POST",
       headers: {
@@ -122,12 +125,17 @@ export class Session {
     }
   }
 
-  async writeFile(path: string, content: string): Promise<WriteResult> {
-    return this._request("POST", `/${this.id}/write`, { path, content }) as Promise<WriteResult>;
+  async writeFile(path: string, content: string, opts: WriteOptions = {}): Promise<WriteResult> {
+    return this._request("POST", `/${this._path}/write`, {
+      path,
+      content,
+      mode: opts.mode,
+      template: this._template,
+    }) as Promise<WriteResult>;
   }
 
   async readFile(path: string): Promise<ReadResult> {
-    return this._request("GET", `/${this.id}/read?path=${encodeURIComponent(path)}`) as Promise<ReadResult>;
+    return this._request("GET", `/${this._path}/read?path=${encodeURIComponent(path)}`) as Promise<ReadResult>;
   }
 
   async listFiles(
@@ -136,11 +144,11 @@ export class Session {
   ): Promise<ListFilesResult> {
     const params = new URLSearchParams({ path });
     if (opts.recursive) params.set("recursive", "true");
-    return this._request("GET", `/${this.id}/files?${params}`) as Promise<ListFilesResult>;
+    return this._request("GET", `/${this._path}/files?${params}`) as Promise<ListFilesResult>;
   }
 
   async destroy(): Promise<boolean> {
-    const res = await this._request("DELETE", `/${this.id}`);
+    const res = await this._request("DELETE", `/${this._path}`);
     return (res as { destroyed: boolean }).destroyed;
   }
 

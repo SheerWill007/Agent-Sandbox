@@ -38,6 +38,20 @@ describe("egress-policy", () => {
     expect(rules[2]).toEqual({ cidr: "192.168.1.0/24", port: "80:443", protocol: "udp" });
   });
 
+  it("rejects unknown modes instead of disabling filtering", () => {
+    process.env.VM_DEST_MODE = "alow";
+    expect(() => loadEgressPolicy()).toThrow(/Invalid VM_DEST_MODE/);
+    process.env.VM_DEST_MODE = "";
+    expect(loadEgressPolicy().destination.mode).toBe("none");
+  });
+
+  it("ignores empty rules and rejects malformed ones", () => {
+    expect(parseDestinationRules("10.0.0.0/8, ,")).toEqual([{ cidr: "10.0.0.0/8" }]);
+    for (const bad of ["example.com", "10.0.0.0/33", "10.0.0.0/8:http", "1.1.1.1; reboot"]) {
+      expect(() => parseDestinationRules(bad)).toThrow(/Invalid VM_DEST_RULES/);
+    }
+  });
+
   it("loads egress policy from environment variables", () => {
     process.env.VM_DNS_MODE = "allow";
     process.env.VM_DNS_DOMAINS = "*.npmjs.org, github.com";

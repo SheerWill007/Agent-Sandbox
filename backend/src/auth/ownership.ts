@@ -1,38 +1,17 @@
-import type { Request, Response, NextFunction } from "express";
-import { getSession } from "../session/session.js";
-
+/**
+ * Throws a 403 error when a session is owned by a different API key.
+ *
+ * Unowned sessions (created with auth disabled or over stdio) and callers
+ * without an identity are allowed through. This is enforced where sessions are
+ * used (gateway and destroySession), so REST and MCP share one check.
+ */
 export function assertOwnership(
   session: { ownerId?: string | undefined },
   callerId?: string | undefined,
 ): void {
   if (session.ownerId && callerId && session.ownerId !== callerId) {
-    const err = new Error("Session belongs to another owner");
-    (err as any).statusCode = 403;
-    throw err;
+    throw Object.assign(new Error("Session belongs to another owner"), {
+      statusCode: 403,
+    });
   }
 }
-
-export function requireOwnership(req: Request, res: Response, next: NextFunction): void {
-  if (process.env.AUTH_ENABLED === "false") {
-    return next();
-  }
-
-  const rawSessionId = req.params.sessionId;
-  const sessionId = typeof rawSessionId === "string" ? rawSessionId : undefined;
-  if (!sessionId) {
-    return next();
-  }
-
-  const session = getSession(sessionId);
-  if (!session) {
-    return next();
-  }
-
-  try {
-    assertOwnership(session, req.apiKey?.id);
-    next();
-  } catch (err: any) {
-    res.status(err.statusCode ?? 403).json({ error: err.message });
-  }
-}
-

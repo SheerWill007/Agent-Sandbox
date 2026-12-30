@@ -1,13 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { cleanupVm } from "./cleanup.js";
+import { EventEmitter } from "events";
 import fs from "fs";
+import path from "path";
+import { vmCount } from "../metrics.js";
 import type { Vm } from "./vm-manager.js";
+
+function makeProcess() {
+  const proc: any = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+  proc.kill = vi.fn(() => {
+    setImmediate(() => proc.emit("exit", null, "SIGTERM"));
+    return true;
+  });
+  return proc;
+}
 
 function makeVm(overrides = {}): Vm {
   return {
     id: "test",
     state: "ready",
-    firecrackerProcess: { kill: vi.fn() } as any,
+    firecrackerProcess: makeProcess(),
     apiSock: "/tmp/test-api.sock",
     vsock: "/tmp/test-vsock.sock",
     ...overrides,
@@ -43,16 +55,37 @@ describe("cleanupVm", () => {
     }));
 
     expect(removeSpy).toHaveBeenCalledWith(
-      "/var/lib/agent-sandbox/jailer/firecracker/test",
+      path.resolve("/var/lib/agent-sandbox/jailer/firecracker/test"),
       { recursive: true, force: true },
     );
+  });
+
+  it("does not signal a process that already exited", async () => {
+    vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    const vm = makeVm();
+    (vm.firecrackerProcess as any).exitCode = 1;
+    await cleanupVm("session-1", vm);
+    expect(vm.firecrackerProcess.kill).not.toHaveBeenCalled();
+    expect(vm.cleaned).toBe(true);
+  });
+
+  it("returns the ready gauge to its previous value even when the VM died", async () => {
+    vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    const ready = async () =>
+      (await vmCount.get()).values.find((v) => v.labels.state === "ready")?.value ?? 0;
+    const before = await ready();
+
+    vmCount.inc({ state: "ready" });
+    await cleanupVm("session-1", makeVm({ state: "dead" }));
+
+    expect(await ready()).toBe(before);
   });
 
   it("deduplicates concurrent cleanup calls on the same VM", async () => {
     vi.spyOn(fs, "existsSync").mockReturnValue(false);
     const vm = makeVm();
 
-    const [first, second] = await Promise.all([
+    await Promise.all([
       cleanupVm("session-1", vm),
       cleanupVm("session-1", vm),
     ]);

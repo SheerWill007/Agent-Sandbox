@@ -1,19 +1,21 @@
 {
   "name": "@agent-sandbox/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TypeScript/JavaScript client SDK for Agent Sandbox to run code in isolated Firecracker microVMs",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc",
@@ -27,17 +29,19 @@
     "ai-agent",
     "isolation"
   ],
-  "author": "Vivek Jadhav",
+  "author": "William Law (https://willx.tech)",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/vivek1504/agent-sandbox.git",
-    "directory": "sdk/typescript"
+    "url": "git+https://github.com/SheerWill007/Agent-Sandbox.git",
+    "directory": "backend/sdk/typescript"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "devDependencies": {
-    "typescript": "^5.7.0"
-  }
+    "typescript": "~6.0.3"
+  },
+  "homepage": "https://agent-sandboxx.vercel.app",
+  "bugs": "https://github.com/SheerWill007/Agent-Sandbox/issues"
 }

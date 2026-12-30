@@ -17,7 +17,10 @@ export interface Session {
   template?: string | undefined;
   vm?: Vm | undefined;
   creation?: Promise<Vm> | undefined;
+  destruction?: Promise<void> | undefined;
 }
+
+const DEFAULT_TTL_MS = 30 * 60 * 1000;
 
 const sessions = new Map<string, Session>();
 
@@ -44,12 +47,27 @@ export function touchSession(sessionId: string): void {
   if (session) session.lastActivityAt = Date.now();
 }
 
+/** Forgets a session that never got a VM, e.g. because VM creation failed. */
+export function discardSession(session: Session): void {
+  if (sessions.get(session.sessionId) !== session) return;
+  sessions.delete(session.sessionId);
+  execSessionsActive.dec();
+}
+
 export async function destroySession(sessionId: string, ownerId?: string): Promise<boolean> {
   const session = sessions.get(sessionId);
   if (!session) return false;
 
   assertOwnership(session, ownerId);
 
+  // Concurrent callers share one teardown.
+  session.destruction ??= teardown(session);
+  await session.destruction;
+  return true;
+}
+
+async function teardown(session: Session): Promise<void> {
+  const { sessionId } = session;
   session.state = "destroying";
 
   try {
@@ -59,23 +77,34 @@ export async function destroySession(sessionId: string, ownerId?: string): Promi
   }
   if (session.vm) await cleanupVm(sessionId, session.vm);
 
-  sessions.delete(sessionId);
+  discardSession(session);
   removeEntry(sessionId);
-  execSessionsActive.dec();
   execSessionDurationSeconds.observe((Date.now() - session.createdAt) / 1000);
   sessionLogger.info({ sessionId }, "session destroyed");
-  return true;
 }
 
 export function getAllSessions(): Session[] {
   return [...sessions.values()];
 }
 
-export function startSessionReaper(ttlMs: number = 30 * 60 * 1000): void {
-  setInterval(() => {
+/** Idle timeout from SESSION_TTL_MS, defaulting to 30 minutes. */
+export function getSessionTtlMs(): number {
+  const raw = process.env.SESSION_TTL_MS;
+  if (!raw) return DEFAULT_TTL_MS;
+  const ttl = Number(raw);
+  if (!Number.isFinite(ttl) || ttl <= 0) {
+    sessionLogger.warn({ value: raw }, "ignoring invalid SESSION_TTL_MS");
+    return DEFAULT_TTL_MS;
+  }
+  return ttl;
+}
+
+export function startSessionReaper(ttlMs: number = getSessionTtlMs()): void {
+  const timer = setInterval(() => {
     const now = Date.now();
     for (const [id, session] of sessions) {
-      if (now - session.lastActivityAt > ttlMs && session.state === "active") {
+      const busy = session.state === "destroying" || session.creation;
+      if (!busy && now - session.lastActivityAt > ttlMs) {
         sessionLogger.info(
           { sessionId: id, idleMs: now - session.lastActivityAt },
           "reaping idle session",
@@ -85,5 +114,6 @@ export function startSessionReaper(ttlMs: number = 30 * 60 * 1000): void {
         });
       }
     }
-  }, 60_000);
+  }, Math.min(60_000, ttlMs));
+  timer.unref();
 }

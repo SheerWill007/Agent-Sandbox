@@ -1,29 +1,40 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
+const dist = new URL('../dist/', import.meta.url);
+const html = await readFile(new URL('index.html', dist), 'utf8');
+const site = 'https://agent-sandboxx.vercel.app/';
 
-test('builds the Agent Sandbox homepage with project-specific messaging', () => {
+test('builds the homepage with project-specific messaging', () => {
   assert.match(html, /Agent Sandbox — Hardware-isolated execution for AI agents/);
   assert.match(html, /Give every agent/);
-  assert.match(html, /Firecracker microVMs/);
   assert.match(html, /TypeScript SDK/);
   assert.match(html, /REST API/);
   assert.match(html, /MCP server/);
 });
 
-// Vercel builds serve from '/'; GitHub Pages builds serve from '/Agent-Sandbox/'.
-const base = process.env.VERCEL ? '/' : '/Agent-Sandbox/';
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+test('every local asset and in-page anchor exists', async () => {
+  const targets = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(m => m[1]);
+  const anchors = targets.filter(t => t.startsWith('#'));
+  const assets = targets.filter(t => t.startsWith('/'));
+  assert.ok(anchors.length > 0 && assets.length > 0);
 
-test('publishes links and assets under the deployment base path', () => {
-  assert.match(html, new RegExp(`href="${escapeRe(base)}fonts/fonts\\.css"`));
-  assert.match(html, new RegExp(`href="${escapeRe(base)}favicon\\.svg"`));
-  assert.match(html, new RegExp(`href="${escapeRe(base)}_astro/[^"]+\\.css"`));
-  assert.match(html, /github\.com\/SheerWill007\/Agent-Sandbox/);
+  for (const anchor of anchors) {
+    assert.ok(html.includes(`id="${anchor.slice(1)}"`), `missing anchor ${anchor}`);
+  }
+  for (const asset of assets) await access(new URL(`.${asset}`, dist));
 });
 
-test('does not ship Archify branding or the previous project repository', () => {
-  assert.doesNotMatch(html, /Archify|archify|tt-a1i/);
+test('metadata points at the live site and an image that exists', async () => {
+  assert.ok(html.includes(`<link rel="canonical" href="${site}">`));
+  assert.ok(html.includes(`<meta property="og:url" content="${site}">`));
+  const image = html.match(/property="og:image" content="([^"]+)"/)?.[1];
+  assert.ok(image?.startsWith(site));
+  await access(new URL(image.slice(site.length), dist));
+});
+
+test('credits the project author', () => {
+  assert.match(html, /<meta name="author" content="William Law">/);
+  assert.match(html, /"author":\{"@type":"Person","name":"William Law"/);
 });

@@ -1,10 +1,29 @@
 import fs from "fs";
+import { once } from "events";
 import { vmLogger } from "../logger.js";
 import { vmCleanupTotal, vmCount } from "../metrics.js";
 import { removeJail } from "./jailer.js";
 import { teardownVmNetwork } from "./networking.js";
+import { sweepCgroupDirectories } from "./orphan-sweep.js";
 
 import type { Vm } from "./vm-manager.js";
+
+const EXIT_TIMEOUT_MS = 2000;
+
+/** Stops the VM process and waits for it to exit, escalating to SIGKILL. */
+async function stopProcess(vm: Vm): Promise<void> {
+  const proc = vm.firecrackerProcess;
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+
+  const exited = once(proc, "exit", { signal: AbortSignal.timeout(EXIT_TIMEOUT_MS) });
+  proc.kill();
+  try {
+    await exited;
+  } catch {
+    vmLogger.warn({ vmId: vm.id }, "VM process did not exit in time, sending SIGKILL");
+    proc.kill("SIGKILL");
+  }
+}
 
 export async function cleanupVm(sessionId: string, vm: Vm): Promise<void> {
   if (vm.cleaned) return;
@@ -19,8 +38,8 @@ export async function cleanupVm(sessionId: string, vm: Vm): Promise<void> {
     );
 
     try {
-      vm.firecrackerProcess.kill();
-      vmLogger.debug({ vmId: vm.id }, "firecracker process killed");
+      await stopProcess(vm);
+      vmLogger.debug({ vmId: vm.id }, "firecracker process stopped");
     } catch (err) {
       // Process may already have terminated or exited
       vmLogger.debug({ vmId: vm.id, err }, "process may already have exited");
@@ -50,6 +69,9 @@ export async function cleanupVm(sessionId: string, vm: Vm): Promise<void> {
       vmLogger.warn({ vmId: vm.id, err }, "failed to remove jail directory");
     }
 
+    // The jailer creates a cgroup per VM and never removes it.
+    sweepCgroupDirectories(new Set([vm.id]));
+
     try {
       if (vm.networkInfo) {
         await teardownVmNetwork(vm.networkInfo);
@@ -61,7 +83,8 @@ export async function cleanupVm(sessionId: string, vm: Vm): Promise<void> {
 
     vm.cleaned = true;
     vmCleanupTotal.inc();
-    vmCount.dec({ function_id: sessionId, state: vm.state });
+    // Always "ready": that is the only state incremented for a finished VM.
+    vmCount.dec({ state: "ready" });
 
     vmLogger.info(
       { sessionId, vmId: vm.id },

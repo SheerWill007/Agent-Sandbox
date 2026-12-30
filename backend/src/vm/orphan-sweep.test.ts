@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { sweepJailDirectories, sweepOrphanedResources } from "./orphan-sweep.js";
+import { sweepJailDirectories } from "./orphan-sweep.js";
 import * as jailer from "./jailer.js";
 
 describe("orphan-sweep", () => {

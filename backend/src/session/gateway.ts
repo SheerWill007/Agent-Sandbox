@@ -1,7 +1,7 @@
 import { readVsockResponse } from "../vm/protocol.js";
 import { getVmSocket, acquireVmLock } from "../vm/transport.js";
 import { cleanupVm } from "../vm/cleanup.js";
-import { getSession, createSession, touchSession } from "./session.js";
+import { getSession, createSession, discardSession, touchSession } from "./session.js";
 import { sessionLogger } from "../logger.js";
 import {
   execMessageTotal,
@@ -15,6 +15,18 @@ import { type VmResourceConfig, loadResourceConfig } from "../vm/jailer.js";
 import { type EgressPolicy, loadEgressPolicy } from "../vm/egress-policy.js";
 import { addEntry } from "./manifest.js";
 import { assertOwnership } from "../auth/ownership.js";
+
+// Label values must be bounded: arbitrary command strings would each create a
+// new time series.
+const KNOWN_COMMANDS = new Set([
+  "sh", "bash", "node", "npm", "npx", "pnpm", "python", "python3", "pip",
+  "poetry", "go", "git", "curl",
+]);
+
+function commandLabel(command: unknown): string {
+  const name = String(command).split("/").pop() ?? "";
+  return KNOWN_COMMANDS.has(name) ? name : "other";
+}
 
 const sessionLocks = new Map<string, Promise<void>>();
 
@@ -46,10 +58,11 @@ export async function ensureSession(
   const existing = getSession(sessionId);
   if (existing) {
     assertOwnership(existing, ownerId);
-    if (existing.vm && existing.vm.state !== "dead" && !existing.vm.cleaned) {
+    const usable = !existing.destruction;
+    if (usable && existing.vm && existing.vm.state !== "dead" && !existing.vm.cleaned) {
       return existing.vm;
     }
-    if (existing.creation) {
+    if (usable && existing.creation) {
       return existing.creation;
     }
   }
@@ -58,6 +71,12 @@ export async function ensureSession(
   const releaseLock = await acquireSessionLock(sessionId);
   try {
     let session = getSession(sessionId);
+    // A session being torn down must not hand out its VM; wait, then start fresh.
+    if (session?.destruction) {
+      await session.destruction;
+      session = getSession(sessionId);
+    }
+    const isNew = !session;
     if (session) {
       assertOwnership(session, ownerId);
     } else {
@@ -80,7 +99,12 @@ export async function ensureSession(
     }
     if (session.creation) return session.creation;
 
-    session.creation = createVm(sessionId, templateName, resources, egressPolicy)
+    // Requests such as read or list carry no template, so fall back to the one
+    // the session was created with (also when replacing a dead VM).
+    const template = templateName ?? session.template;
+    session.template = template;
+
+    session.creation = createVm(sessionId, template, resources, egressPolicy)
       .then(async (vm) => {
         if (getSession(sessionId) !== session || session.state === "destroying") {
           await cleanupVm(sessionId, vm);
@@ -98,11 +122,16 @@ export async function ensureSession(
             nsName: vm.networkInfo.nsName,
             netns: vm.networkInfo.nsName,
             jailDir: vm.jailDir,
-            templateName,
+            templateName: template,
             pid: vm.firecrackerProcess?.pid,
           });
         }
         return vm;
+      })
+      .catch((err) => {
+        // Drop sessions that never got a VM, or failed requests would pile up.
+        if (isNew && session.state !== "destroying") discardSession(session);
+        throw err;
       })
       .finally(() => {
         session.creation = undefined;
@@ -122,7 +151,7 @@ export async function sendSessionMessage(
   templateName?: string,
   ownerId?: string,
 ): Promise<any> {
-  touchSession(sessionId);
+  // Touch only after the ownership check inside ensureSession has passed.
   const vm = await ensureSession(sessionId, templateName, ownerId);
   touchSession(sessionId);
 
@@ -156,7 +185,7 @@ export async function sendSessionMessage(
 
       if (message.type === "execute" && result.data?.exitCode !== undefined) {
         execProcessExitCode.inc({
-          command: message.command,
+          command: commandLabel(message.command),
           exit_code: result.data.exitCode.toString(),
         });
       } else if (message.type === "write_file" && result.data?.bytesWritten) {
@@ -174,7 +203,8 @@ export async function sendSessionMessage(
       execMessageTotal.inc({ type: message.type, status });
     }
   } finally {
+    // Count idle time from when the work finished, not when it was requested.
+    touchSession(sessionId);
     releaseLock();
   }
 }
-
